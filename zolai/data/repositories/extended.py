@@ -391,7 +391,7 @@ class KnowledgeVectorRepository(BaseRepository):
 
 
 class NgramRepository(BaseRepository):
-    """Repository over the ``ngram`` table (unigram + bigram counts).
+    """Repository over the ``ngram`` table (unigram + bigram + trigram counts).
 
     Mirrors the previous ``ngrams.jsonl`` shape so ``knowledge.ngram`` can read
     prediction data straight from SQLite.
@@ -401,25 +401,40 @@ class NgramRepository(BaseRepository):
         super().__init__(engine, "ngram", id_column="id")
 
     def as_tables(self) -> dict[str, dict]:
-        """Return ``{"unigrams": {word: count}, "bigrams": {(a, b): count}}``."""
+        """Return ``{"unigrams": {w: cnt}, "bigrams": {(a, b): cnt}, "trigrams": {(a, b, c): cnt}}``."""
         unigrams: dict[str, int] = {}
         bigrams: dict[tuple[str, str], int] = {}
+        trigrams: dict[tuple[str, str, str], int] = {}
+        has_c = "c" in self.table.c
+        cols = [
+            self.table.c.ngram_type,
+            self.table.c.word,
+            self.table.c.a,
+            self.table.c.b,
+        ]
+        if has_c:
+            cols.append(self.table.c.c)
+        cols.append(self.table.c.count)
+
         with self._engine.connect() as conn:
-            rows = conn.execute(
-                self.table.select().with_only_columns(
-                    self.table.c.ngram_type,
-                    self.table.c.word,
-                    self.table.c.a,
-                    self.table.c.b,
-                    self.table.c.count,
-                )
-            ).fetchall()
-        for r in rows:
-            if r.ngram_type == "bigram":
-                bigrams[(r.a, r.b)] = r.count
-            elif r.ngram_type == "unigram":
-                unigrams[r.word] = r.count
-        return {"unigrams": unigrams, "bigrams": bigrams}
+            rows = conn.execute(self.table.select().with_only_columns(*cols)).fetchall()
+
+        if has_c:
+            for ntype, word, a, b, c_tok, cnt in rows:
+                if ntype == "unigram" and word is not None:
+                    unigrams[word] = cnt
+                elif ntype == "bigram" and a is not None and b is not None:
+                    bigrams[(a, b)] = cnt
+                elif ntype == "trigram" and a is not None and b is not None and c_tok is not None:
+                    trigrams[(a, b, c_tok)] = cnt
+        else:
+            for ntype, word, a, b, cnt in rows:
+                if ntype == "unigram" and word is not None:
+                    unigrams[word] = cnt
+                elif ntype == "bigram" and a is not None and b is not None:
+                    bigrams[(a, b)] = cnt
+
+        return {"unigrams": unigrams, "bigrams": bigrams, "trigrams": trigrams}
 
     def top_unigrams(self, limit: int = 100) -> list[dict[str, Any]]:
         return self.find(
@@ -428,39 +443,96 @@ class NgramRepository(BaseRepository):
             order_by="-count",
         )
 
-    def save_tables(self, tables: dict[str, dict], batch_id: str = "manual") -> int:
-        """Persist unigram/bigram tables (wipes previous rows for this source)."""
+    def top_bigrams(self, limit: int = 100) -> list[dict[str, Any]]:
+        return self.find(
+            filters={"ngram_type": "bigram"},
+            limit=limit,
+            order_by="-count",
+        )
+
+    def top_trigrams(self, limit: int = 100) -> list[dict[str, Any]]:
+        return self.find(
+            filters={"ngram_type": "trigram"},
+            limit=limit,
+            order_by="-count",
+        )
+
+    def save_tables(
+        self,
+        tables: dict[str, dict],
+        batch_id: str = "manual",
+        *,
+        source_file: str = "ngram:db",
+        chunk_size: int = 5000,
+    ) -> int:
+        """Persist unigram/bigram/trigram tables (replaces existing rows)."""
+        from zolai.shared import clock
+
+        trigrams = tables.get("trigrams", {})
+        has_c = "c" in self.table.c
+        if trigrams and not has_c:
+            with self._engine.begin() as conn:
+                conn.execute(text('ALTER TABLE ngram ADD COLUMN "c" TEXT'))
+            self._table = None  # force re-reflection to include new 'c' column
+            has_c = "c" in self.table.c
+
+        stamped_at = clock.stamp()
+        rows_to_insert: list[dict[str, Any]] = []
+
+        for w, cnt in tables.get("unigrams", {}).items():
+            row: dict[str, Any] = {
+                "ngram_type": "unigram",
+                "word": w,
+                "a": None,
+                "b": None,
+                "count": int(cnt),
+                "import_batch_id": batch_id,
+                "source_file": source_file,
+                "version": 1,
+                "imported_at": stamped_at,
+            }
+            if has_c:
+                row["c"] = None
+            rows_to_insert.append(row)
+
+        for (a, b), cnt in tables.get("bigrams", {}).items():
+            row = {
+                "ngram_type": "bigram",
+                "word": None,
+                "a": a,
+                "b": b,
+                "count": int(cnt),
+                "import_batch_id": batch_id,
+                "source_file": source_file,
+                "version": 1,
+                "imported_at": stamped_at,
+            }
+            if has_c:
+                row["c"] = None
+            rows_to_insert.append(row)
+
+        for (a, b, c_tok), cnt in trigrams.items():
+            rows_to_insert.append(
+                {
+                    "ngram_type": "trigram",
+                    "word": None,
+                    "a": a,
+                    "b": b,
+                    "c": c_tok,
+                    "count": int(cnt),
+                    "import_batch_id": batch_id,
+                    "source_file": source_file,
+                    "version": 1,
+                    "imported_at": stamped_at,
+                }
+            )
+
         with self._engine.begin() as conn:
             conn.execute(self.table.delete())
-            count = 0
-            for (a, b), c in tables.get("bigrams", {}).items():
-                conn.execute(
-                    self.table.insert(),
-                    {
-                        "ngram_type": "bigram",
-                        "a": a,
-                        "b": b,
-                        "count": int(c),
-                        "import_batch_id": batch_id,
-                        "source_file": "ngram:memory",
-                        "version": 1,
-                    },
-                )
-                count += 1
-            for w, c in tables.get("unigrams", {}).items():
-                conn.execute(
-                    self.table.insert(),
-                    {
-                        "ngram_type": "unigram",
-                        "word": w,
-                        "count": int(c),
-                        "import_batch_id": batch_id,
-                        "source_file": "ngram:memory",
-                        "version": 1,
-                    },
-                )
-                count += 1
-        return count
+            for i in range(0, len(rows_to_insert), chunk_size):
+                conn.execute(self.table.insert(), rows_to_insert[i : i + chunk_size])
+
+        return len(rows_to_insert)
 
 
 class ParticleRepository(BaseRepository):
