@@ -176,4 +176,27 @@ def stats() -> None:
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
+@app.command("build-ngrams")
+def build_ngrams(
+    min_unigram: int | None = typer.Option(None, "--min-unigram", help="Min unigram count"),
+    min_bigram: int | None = typer.Option(None, "--min-bigram", help="Min bigram count"),
+    min_trigram: int | None = typer.Option(None, "--min-trigram", help="Min trigram count"),
+    max_unigrams: int = typer.Option(120_000, "--max-unigrams", help="Max unigrams to store"),
+    max_bigrams: int = typer.Option(250_000, "--max-bigrams", help="Max bigrams to store"),
+    max_trigrams: int = typer.Option(250_000, "--max-trigrams", help="Max trigrams to store"),
+) -> None:
+    """Build 1-gram, 2-gram, and 3-gram tables in the canonical database."""
+    from zolai.knowledge.ngram import build_ngram_tables
+
+    out_path = build_ngram_tables(
+        min_unigram=min_unigram,
+        min_bigram=min_bigram,
+        min_trigram=min_trigram,
+        max_unigrams=max_unigrams,
+        max_bigrams=max_bigrams,
+        max_trigrams=max_trigrams,
+    )
+    print(json.dumps({"ok": True, "jsonl_path": str(out_path)}, indent=2))
+
+
 from sqlalchemy import text  # noqa: E402
