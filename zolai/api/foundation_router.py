@@ -405,19 +405,17 @@ class CorpusAnalysisRequest(BaseModel):
     )
     ngram_size: int = Field(
         2,
+        ge=1,
+        le=5,
         description=(
-            "Order of the n-grams to extract (2 = bigrams, 3 = trigrams). Accepted for "
-            "forward compatibility — the analyzer currently returns its own default n-gram set "
-            "and ignores this value."
+            "Order of the n-grams to extract (1 = unigrams, 2 = bigrams, 3 = trigrams, up to 5)."
         ),
     )
     top_k: int = Field(
         100,
-        description=(
-            "Maximum number of n-grams and collocations to return. Accepted for forward "
-            "compatibility — the analyzer currently applies its own default cut-off and ignores "
-            "this value."
-        ),
+        ge=1,
+        le=1000,
+        description="Maximum number of n-grams, frequency entries, and collocations to return.",
     )
 
 
@@ -1174,13 +1172,15 @@ def analyze_corpus(request: CorpusAnalysisRequest):
         analyzer = get_corpus_analyzer()
 
         text = request.text
-        _ngram_size = request.ngram_size
-        _top_k = request.top_k
 
         if not text:
             raise HTTPException(status_code=400, detail="Text is required")
 
-        result = analyzer.analyze(text)
+        result = analyzer.analyze(
+            text,
+            ngram_size=request.ngram_size,
+            top_k=request.top_k,
+        )
 
         return {
             "ngrams": {str(k): v for k, v in result.ngrams.items()},

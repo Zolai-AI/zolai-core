@@ -55,6 +55,7 @@ class HealthResponse(BaseModel):
     tables_loaded: bool
     unigram_count: int
     bigram_count: int
+    trigram_count: int = 0
     # D2: active engine mode (rule|hybrid|ai) — additive key, same contract.
     mode: str = "rule"
 
@@ -70,10 +71,10 @@ def _tables() -> dict:
 @router.get("/next", response_model=NextWordResponse)
 @router.post("/next", response_model=NextWordResponse)
 def next_word(
-    word: str = Query(...),
+    word: str = Query(..., description="Single word or multi-word context (for trigram/bigram prediction)"),
     top_k: int = Query(5, ge=1, le=20),
 ):
-    """Predict the most likely next word after `word`."""
+    """Predict the most likely next word after ``word`` (3-gram -> 2-gram -> 1-gram)."""
     tables = _tables()
     results = predict_next(word, top_k=top_k, tables=tables)
     predictions = [NextWordPrediction(next=n, count=c) for n, c in results]
@@ -118,12 +119,14 @@ def health():
     tables = _tables()
     unis = tables.get("unigrams", {})
     bigrams = tables.get("bigrams", {})
-    loaded = bool(unis or bigrams)
+    trigrams = tables.get("trigrams", {})
+    loaded = bool(unis or bigrams or trigrams)
     status = "ok" if loaded else "no_tables"
     return HealthResponse(
         status=status,
         tables_loaded=loaded,
         unigram_count=len(unis),
         bigram_count=len(bigrams),
+        trigram_count=len(trigrams),
         mode=engine_mode(),
     )
