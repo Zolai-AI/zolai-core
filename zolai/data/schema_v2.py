@@ -76,10 +76,11 @@ _EXTRA_TABLES: dict[str, list[str]] = {
     ],
     "ngram": [
         "id INTEGER PRIMARY KEY AUTOINCREMENT",
-        "ngram_type TEXT NOT NULL",  # 'unigram' | 'bigram'
+        "ngram_type TEXT NOT NULL",  # 'unigram' | 'bigram' | 'trigram'
         "word TEXT",  # unigram token
-        "a TEXT",  # bigram first token
-        "b TEXT",  # bigram second token
+        "a TEXT",  # bigram/trigram first token
+        "b TEXT",  # bigram/trigram second token
+        "c TEXT",  # trigram third token
         "count INTEGER NOT NULL DEFAULT 0",
     ],
     "particle_database": [
@@ -141,16 +142,28 @@ _EXTRA_TABLES: dict[str, list[str]] = {
 }
 
 
-def _schema_plan(engine: Engine) -> tuple[list[str], list[tuple[str, str]]]:
-    """``(tables to create, (table, column) pairs to add)`` — reads only."""
+#: Additive non-meta columns on existing v2 tables (e.g. upgrading ``ngram``
+#: from unigram+bigram to include trigram ``c``).
+_EXTRA_UPGRADE_COL_DDL: dict[str, dict[str, str]] = {
+    "ngram": {"c": '"c" TEXT'},
+}
+
+
+def _schema_plan(engine: Engine) -> tuple[list[str], list[tuple[str, str, str]]]:
+    """``(tables to create, (table, col_name, col_ddl) triples to add)`` — reads only."""
     inspector = sa_inspect(engine)
     existing = set(inspector.get_table_names())
     missing_tables = [table for table in _EXTRA_TABLES if table not in existing]
 
-    missing_cols: list[tuple[str, str]] = []
+    missing_cols: list[tuple[str, str, str]] = []
     for table in existing & set(_EXTRA_TABLES):
         cols = {c["name"] for c in inspector.get_columns(table)}
-        missing_cols += [(table, col) for col in _META_COL_DDL if col not in cols]
+        for col, ddl in _META_COL_DDL.items():
+            if col not in cols:
+                missing_cols.append((table, col, ddl))
+        for col, ddl in _EXTRA_UPGRADE_COL_DDL.get(table, {}).items():
+            if col not in cols:
+                missing_cols.append((table, col, ddl))
     return missing_tables, missing_cols
 
 
@@ -159,7 +172,7 @@ def ensure_schema_v2(engine: Engine) -> list[str]:
 
     The plan is computed before anything is written, so a database that already
     matches this schema is never opened for a write transaction. Used to be a
-    ``BEGIN`/``COMMIT`` on every call, which made a read-only probe a writer
+    ``BEGIN``/``COMMIT`` on every call, which made a read-only probe a writer
     against the live corpus.
 
     Returns the names of tables that were created (empty if none were new).
@@ -173,8 +186,8 @@ def ensure_schema_v2(engine: Engine) -> list[str]:
             ddl = ",\n    ".join([*_EXTRA_TABLES[table], *_META_COLS])
             conn.execute(text(f"CREATE TABLE {table} (\n    {ddl}\n)"))
             logger.info("  created table: %s", table)
-        for table, col in missing_cols:
-            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {_META_COL_DDL[col]}"))
+        for table, col, ddl in missing_cols:
+            conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {ddl}"))
             logger.info("  added column: %s.%s", table, col)
 
     return missing_tables

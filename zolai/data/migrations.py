@@ -2869,6 +2869,61 @@ def create_tts_tables(mgr: DatabaseManager) -> dict[str, Any]:
     return {"created": created, "skipped": skipped, "errors": errors}
 
 
+NGRAM_DDL = """
+CREATE TABLE IF NOT EXISTS ngram (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ngram_type TEXT NOT NULL,
+    word TEXT,
+    a TEXT,
+    b TEXT,
+    c TEXT,
+    count INTEGER NOT NULL DEFAULT 0,
+    import_batch_id TEXT,
+    source_file TEXT,
+    version INTEGER DEFAULT 1,
+    imported_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
+)
+"""
+
+NGRAM_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS ix_ngram_type ON ngram(ngram_type)",
+    "CREATE INDEX IF NOT EXISTS ix_ngram_ab ON ngram(ngram_type, a, b)",
+]
+
+
+def ensure_ngram_schema(mgr: DatabaseManager) -> dict[str, Any]:
+    """Ensure ``ngram`` exists with unigram, bigram, and trigram (``c``) support.
+
+    Idempotent and additive: adds ``ngram.c`` if the table predates trigrams
+    and creates lookup indexes on ``(ngram_type, a, b)``.
+    """
+    from sqlalchemy import inspect as sa_inspect
+
+    inspector = sa_inspect(mgr.engine)
+    existing = set(inspector.get_table_names())
+    created: list[str] = []
+    added: list[str] = []
+    errors: list[str] = []
+
+    try:
+        with mgr.engine.connect() as conn:
+            if "ngram" not in existing:
+                conn.execute(text(NGRAM_DDL))
+                created.append("ngram")
+            else:
+                cols = {col["name"] for col in inspector.get_columns("ngram")}
+                if "c" not in cols:
+                    conn.execute(text('ALTER TABLE ngram ADD COLUMN "c" TEXT'))
+                    added.append("ngram.c")
+            for idx_sql in NGRAM_INDEXES:
+                conn.execute(text(idx_sql))
+            conn.commit()
+    except Exception as exc:
+        errors.append(f"ngram_schema: {exc}")
+
+    return {"created": created, "added": added, "errors": errors}
+
+
 def run_all_migrations(mgr: DatabaseManager) -> dict[str, Any]:
     """Run all constraint and index migrations including Foundation tables.
 
@@ -2924,6 +2979,7 @@ def run_all_migrations(mgr: DatabaseManager) -> dict[str, Any]:
         "corpus_learning_tables": create_corpus_learning_tables(mgr),
         "oauth_tables": create_oauth_tables(mgr),
         "tts_tables": create_tts_tables(mgr),
+        "ngram_schema": ensure_ngram_schema(mgr),
     }
 
 
