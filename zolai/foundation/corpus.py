@@ -302,23 +302,32 @@ class CorpusAnalyzer:
         return words
 
     # ── Full analysis ─────────────────────────────────────────────────────
-    def analyze(self, text: str) -> CorpusAnalysis:
+    def analyze(
+        self,
+        text: str,
+        ngram_size: int = 2,
+        top_k: int = 100,
+    ) -> CorpusAnalysis:
         """Run full corpus analysis on input text.
 
         Args:
             text: Input text.
+            ngram_size: N-gram order to extract (1 = unigrams, 2 = bigrams, 3 = trigrams, ...).
+            top_k: Maximum number of n-grams and collocations to return.
 
         Returns:
             CorpusAnalysis with ngrams, collocations, freq, register.
         """
-        ngrams = self.extract_ngrams(text, n=2)
+        n = max(1, int(ngram_size))
+        k = max(1, int(top_k))
+        ngrams = self.extract_ngrams(text, n=n)
         register = self.detect_register(text)
-        freq_dist = self.get_frequency_distribution(top_k=100)
+        freq_dist = self.get_frequency_distribution(top_k=k)
         collocations = self.compute_collocations()
 
         return CorpusAnalysis(
-            ngrams=dict(ngrams.most_common(100)),
-            collocations=collocations[:50],
+            ngrams=dict(ngrams.most_common(k)),
+            collocations=collocations[:k],
             freq_distribution=freq_dist,
             register=register,
             total_words_analyzed=len(text.split()),

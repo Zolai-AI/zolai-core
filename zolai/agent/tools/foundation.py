@@ -105,7 +105,11 @@ def _analyze_corpus(inp: dict[str, Any]) -> Any:
     request = _validated(CorpusAnalysisRequest, inp)
     if not request.text:
         raise ToolError("Text is required")
-    result = get_corpus_analyzer().analyze(request.text)
+    result = get_corpus_analyzer().analyze(
+        request.text,
+        ngram_size=request.ngram_size,
+        top_k=request.top_k,
+    )
     return {
         "ngrams": {str(k): v for k, v in result.ngrams.items()},
         "collocations": [
