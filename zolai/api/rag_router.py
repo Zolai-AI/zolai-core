@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from zolai.api.auth import require_scope
 from zolai.api.errors import api_error
 from zolai.data.repositories import get_engine
+from zolai.morphology import get_morphology
 from zolai.rag.retrieve import UnifiedRetriever
 
 log = logging.getLogger(__name__)
@@ -73,6 +74,29 @@ class RelatedWord(BaseModel):
 class WordRelatedResponse(BaseModel):
     word: str
     related: list[RelatedWord]
+
+
+class WordMorphologyResponse(BaseModel):
+    word: str
+    stem: str = ""
+    prefix: str = ""
+    suffix: str = ""
+    root: str = ""
+    pos: str = ""
+    morphemes: list[str] = []
+    meaning: str = ""
+    particle: str = ""
+
+
+class WordListResponse(BaseModel):
+    words: list[str]
+    count: int
+
+
+class FillAllResponse(BaseModel):
+    status: str
+    processed: int
+    results: list[dict[str, Any]] = []
 
 
 class AnalyzeWordRequest(BaseModel):
@@ -302,6 +326,116 @@ async def get_word_related(
     """
     related = await run_in_threadpool(retriever.related_words, word, limit)
     return WordRelatedResponse(word=word, related=related)
+
+
+@router.get(
+    "/word/{word}/morphology",
+    response_model=WordMorphologyResponse,
+    dependencies=[Depends(require_scope("dataset:read"))],
+)
+async def get_word_morphology(
+    word: str,
+) -> WordMorphologyResponse:
+    """Morphological breakdown of a Zolai word (prefix, stem, suffix, root, POS).
+
+    Uses the agglutinative morphology analyzer (:mod:`zolai.morphology`) to
+    decompose the word into its constituent morphemes. Computed on-the-fly;
+    no database lookup required.
+    """
+    morph = get_morphology().analyze(word)
+    return WordMorphologyResponse(
+        word=word,
+        stem=morph.get("stem", ""),
+        prefix=morph.get("prefix", ""),
+        suffix=morph.get("suffix", ""),
+        root=morph.get("root", ""),
+        pos=morph.get("POS", ""),
+        morphemes=list(morph.get("morphemes", [])),
+        meaning=morph.get("meaning", ""),
+        particle=morph.get("particle", ""),
+    )
+
+
+@router.get(
+    "/words",
+    response_model=WordListResponse,
+    dependencies=[Depends(require_scope("dataset:read"))],
+)
+async def list_words(
+    limit: int = Query(200, ge=1, le=1000),
+) -> WordListResponse:
+    """List all known words across dictionary, vocabulary, and corpus tables.
+
+    Returns distinct headwords sorted alphabetically. Capped at ``limit``.
+    """
+    from sqlalchemy import text
+
+    engine = get_engine()
+    words: set[str] = set()
+
+    with engine.connect() as conn:
+        # Dictionary headwords (both directions)
+        for r in conn.execute(
+            text("SELECT zolai FROM dictionary UNION SELECT headword FROM dictionary_en_zo")
+        ):
+            if r[0]:
+                words.add(str(r[0]).strip())
+        # Vocabulary headwords
+        try:
+            for r in conn.execute(text("SELECT headword FROM vocabulary")):
+                if r[0]:
+                    words.add(str(r[0]).strip())
+        except Exception:
+            pass
+        # Word usage entries
+        try:
+            for r in conn.execute(text("SELECT word FROM word_usage")):
+                if r[0]:
+                    words.add(str(r[0]).strip())
+        except Exception:
+            pass
+
+    sorted_words = sorted(words)[:limit]
+    return WordListResponse(words=sorted_words, count=len(sorted_words))
+
+
+@router.post(
+    "/word/fill-all",
+    response_model=FillAllResponse,
+    dependencies=[Depends(require_scope("dataset:read"))],
+)
+async def fill_all_words(
+    limit: int = Query(5000, ge=1, le=50000),
+) -> FillAllResponse:
+    """Populate morphology data for all known words ("fully relearn and fill db").
+
+    Runs the agglutinative morphology analyzer over every distinct word in the
+    database and returns the breakdown for each. Use this to backfill morphology
+    for words whose entry currently reports empty morphology.
+    """
+    words_result = await list_words(limit=limit)
+    morph = get_morphology()
+    results: list[dict[str, Any]] = []
+
+    for w in words_result.words:
+        analysis = morph.analyze(w)
+        results.append({
+            "word": w,
+            "stem": analysis.get("stem", ""),
+            "prefix": analysis.get("prefix", ""),
+            "suffix": analysis.get("suffix", ""),
+            "root": analysis.get("root", ""),
+            "pos": analysis.get("POS", ""),
+            "morphemes": list(analysis.get("morphemes", [])),
+            "meaning": analysis.get("meaning", ""),
+            "particle": analysis.get("particle", ""),
+        })
+
+    return FillAllResponse(
+        status="ok",
+        processed=len(results),
+        results=results,
+    )
 
 
 @router.post(

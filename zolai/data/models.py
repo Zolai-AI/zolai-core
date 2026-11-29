@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     Column,
+    DateTime,
     Float,
     ForeignKey,
     Index,
@@ -1476,3 +1477,119 @@ MODEL_REGISTRY: dict[str, type[Base]] = {
     "notification_preferences": NotificationPreferenceRecord,
     "notification_templates": NotificationTemplateRecord,
 }
+
+# ---------------------------------------------------------------------------
+# Telegram Bot Management (additive; P2)
+# ---------------------------------------------------------------------------
+class BotStatusEnum(str):
+    STARTING = "starting"
+    RUNNING = "running"
+    PAUSED = "paused"
+    STOPPING = "stopping"
+    STOPPED = "stopped"
+    ERROR = "error"
+
+
+class BotRoleEnum(str):
+    USER = "user"
+    MODERATOR = "moderator"
+    ADMIN = "admin"
+    SUPERADMIN = "superadmin"
+
+
+class BotRecord(Base):
+    """Telegram bot configuration — one row per deployed bot."""
+
+    __tablename__ = "telegram_bots"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(200), nullable=False, index=True)
+    token = Column(Text, nullable=False)  # BotFather API token (encrypted at rest in production)
+    webhook_url = Column(String(500), nullable=True)
+    webhook_port = Column(Integer, nullable=True, default=8443)
+    webhook_path = Column(String(200), nullable=True, default="/webhook/telegram")
+    enable_webhook = Column(Integer, nullable=False, default=0)
+    rate_limit_per_minute = Column(Integer, nullable=False, default=30)
+    status = Column(String(50), nullable=False, default=BotStatusEnum.STOPPED)
+    admin_ids = Column(Text, nullable=True, default="[]")   # JSON array of int
+    superadmin_ids = Column(Text, nullable=True, default="[]")  # JSON array of int
+    allowed_groups = Column(Text, nullable=True, default="[]")  # JSON array of int
+    stats_total_users = Column(Integer, nullable=False, default=0)
+    stats_active_24h = Column(Integer, nullable=False, default=0)
+    stats_total_messages = Column(Integer, nullable=False, default=0)
+    stats_messages_24h = Column(Integer, nullable=False, default=0)
+    stats_errors_24h = Column(Integer, nullable=False, default=0)
+    uptime_seconds = Column(Float, nullable=False, default=0.0)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (Index("ix_telegram_bots_status", "status"),)
+
+
+class BotUserRecord(Base):
+    """Telegram users who have interacted with bots."""
+
+    __tablename__ = "telegram_bot_users"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    bot_id = Column(String(50), nullable=False, index=True)
+    telegram_id = Column(Integer, nullable=False, index=True)
+    username = Column(String(100), nullable=True)
+    first_name = Column(String(100), nullable=True)
+    last_name = Column(String(100), nullable=True)
+    language_code = Column(String(10), nullable=True)
+    role = Column(String(50), nullable=False, default=BotRoleEnum.USER)
+    is_blocked = Column(Integer, nullable=False, default=0)
+    message_count = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        Index("ix_telegram_bot_users_bot_telegram", "bot_id", "telegram_id", unique=True),
+    )
+
+
+class BotSessionRecord(Base):
+    """Active bot sessions."""
+
+    __tablename__ = "telegram_bot_sessions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    bot_id = Column(String(50), nullable=False, index=True)
+    user_id = Column(Integer, nullable=False)
+    chat_id = Column(Integer, nullable=False)
+    state = Column(String(100), nullable=False, default="idle")
+    context = Column(Text, nullable=True, default="{}")  # JSON
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    last_message_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        Index("ix_telegram_bot_sessions_bot_user", "bot_id", "user_id", unique=True),
+    )
+
+
+class BotMessageRecord(Base):
+    """Message history for audit and analytics."""
+
+    __tablename__ = "telegram_bot_messages"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    bot_id = Column(String(50), nullable=False, index=True)
+    user_id = Column(Integer, nullable=False, index=True)
+    chat_id = Column(Integer, nullable=False)
+    message_id = Column(Integer, nullable=False)
+    direction = Column(String(20), nullable=False)  # "in" or "out"
+    text = Column(Text, nullable=True)
+    response_time_ms = Column(Integer, nullable=True)
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        Index("ix_telegram_bot_messages_bot_time", "bot_id", "created_at"),
+    )
+
+
+# Register in MODEL_REGISTRY
+MODEL_REGISTRY["telegram_bots"] = BotRecord
+MODEL_REGISTRY["telegram_bot_users"] = BotUserRecord
+MODEL_REGISTRY["telegram_bot_sessions"] = BotSessionRecord
+MODEL_REGISTRY["telegram_bot_messages"] = BotMessageRecord

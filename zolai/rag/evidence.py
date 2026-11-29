@@ -11,6 +11,8 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
+from zolai.morphology import get_morphology
+
 log = logging.getLogger(__name__)
 
 # Evidence tier weights (matching foundation/evidence.py)
@@ -279,6 +281,10 @@ def build_word_evidence_items(engine: Engine, word: str, limit: int = 50) -> lis
         ).fetchall()
 
         for row in rows:
+            # Morphology from the Zolai agglutinative analyzer — this is what
+            # populates the entry's ``morphology`` field (previously empty
+            # unless a KG node carried it).
+            morph = get_morphology().analyze(word)
             items.append(EvidenceItem(
                 source_type="dictionary",
                 source="dictionary",
@@ -290,6 +296,16 @@ def build_word_evidence_items(engine: Engine, word: str, limit: int = 50) -> lis
                     "word": row[0],
                     "definition": row[1],
                     "pos": row[2] if row[2] else None,
+                    "morphology": {
+                        "stem": morph.get("stem", ""),
+                        "prefix": morph.get("prefix", ""),
+                        "suffix": morph.get("suffix", ""),
+                        "root": morph.get("root", ""),
+                        "pos": morph.get("POS", ""),
+                        "morphemes": morph.get("morphemes", []),
+                        "meaning": morph.get("meaning", ""),
+                        "particle": morph.get("particle", ""),
+                    },
                 },
             ))
 
