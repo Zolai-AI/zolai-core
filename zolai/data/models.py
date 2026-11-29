@@ -1593,8 +1593,69 @@ class BotMessageRecord(Base):
     )
 
 
+class BotOrchestraConfig(Base):
+    """Orchestra configuration per bot — which agents are active and loop limits."""
+
+    __tablename__ = "telegram_bot_orchestra_config"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    bot_id = Column(String(50), nullable=False, index=True, unique=True)
+    enable_orchestra = Column(Integer, nullable=False, default=0)
+    max_fix_loops = Column(Integer, nullable=False, default=3)
+    include_conductor = Column(Integer, nullable=False, default=1)
+    include_planner = Column(Integer, nullable=False, default=1)
+    include_implementer = Column(Integer, nullable=False, default=1)
+    include_verifier = Column(Integer, nullable=False, default=1)
+    include_reviewer = Column(Integer, nullable=False, default=1)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+
+class BotOrchestraSession(Base):
+    """Active orchestra session per Telegram chat."""
+
+    __tablename__ = "telegram_bot_orchestra_sessions"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    bot_id = Column(String(50), nullable=False, index=True)
+    chat_id = Column(Integer, nullable=False, index=True)
+    session_id = Column(String(200), nullable=True)
+    current_stage = Column(String(50), nullable=False, default="idle")
+    fix_loop_count = Column(Integer, nullable=False, default=0)
+    last_goal = Column(Text, nullable=True)
+    last_result = Column(Text, nullable=True)
+    last_status = Column(String(50), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+
+    __table_args__ = (
+        Index("ix_telegram_orchestra_sessions_bot_chat", "bot_id", "chat_id", unique=True),
+    )
+
+
+class BotOrchestraRun(Base):
+    """Completed orchestra loop runs for audit."""
+
+    __tablename__ = "telegram_bot_orchestra_runs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    bot_id = Column(String(50), nullable=False, index=True)
+    chat_id = Column(Integer, nullable=False, index=True)
+    session_id = Column(String(200), nullable=True)
+    goal = Column(Text, nullable=False)
+    final_result = Column(Text, nullable=True)
+    total_loops = Column(Integer, nullable=False, default=0)
+    stages_completed = Column(Text, nullable=True, default="[]")
+    status = Column(String(50), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    completed_at = Column(DateTime, nullable=True)
+
+
 # Register in MODEL_REGISTRY
 MODEL_REGISTRY["telegram_bots"] = BotRecord
 MODEL_REGISTRY["telegram_bot_users"] = BotUserRecord
 MODEL_REGISTRY["telegram_bot_sessions"] = BotSessionRecord
 MODEL_REGISTRY["telegram_bot_messages"] = BotMessageRecord
+MODEL_REGISTRY["telegram_bot_orchestra_config"] = BotOrchestraConfig
+MODEL_REGISTRY["telegram_bot_orchestra_sessions"] = BotOrchestraSession
+MODEL_REGISTRY["telegram_bot_orchestra_runs"] = BotOrchestraRun
