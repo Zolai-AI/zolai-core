@@ -2980,6 +2980,8 @@ def run_all_migrations(mgr: DatabaseManager) -> dict[str, Any]:
         "oauth_tables": create_oauth_tables(mgr),
         "tts_tables": create_tts_tables(mgr),
         "ngram_schema": ensure_ngram_schema(mgr),
+        "telegram_bot_tables": create_telegram_bot_tables(mgr),
+        "telegram_bot_indexes": create_telegram_bot_indexes(mgr),
     }
 
 
@@ -3590,4 +3592,206 @@ def create_oauth_tables(mgr: DatabaseManager) -> dict[str, Any]:
             conn.commit()
     except Exception as exc:
         errors.append(f"oauth_tables: {exc}")
+    return {"created": created, "skipped": skipped, "errors": errors}
+
+# ---------------------------------------------------------------------------
+# Telegram Bot Orchestration tables (additive)
+# ---------------------------------------------------------------------------
+
+TELEGRAM_BOTS_DDL = """
+CREATE TABLE IF NOT EXISTS telegram_bots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    token TEXT NOT NULL,
+    webhook_url TEXT,
+    webhook_port INTEGER DEFAULT 8443,
+    webhook_path TEXT DEFAULT '/webhook/telegram',
+    enable_webhook INTEGER NOT NULL DEFAULT 0,
+    rate_limit_per_minute INTEGER NOT NULL DEFAULT 30,
+    status TEXT NOT NULL DEFAULT 'stopped',
+    admin_ids TEXT NOT NULL DEFAULT '[]',
+    superadmin_ids TEXT NOT NULL DEFAULT '[]',
+    allowed_groups TEXT NOT NULL DEFAULT '[]',
+    stats_total_users INTEGER NOT NULL DEFAULT 0,
+    stats_active_24h INTEGER NOT NULL DEFAULT 0,
+    stats_total_messages INTEGER NOT NULL DEFAULT 0,
+    stats_messages_24h INTEGER NOT NULL DEFAULT 0,
+    stats_errors_24h INTEGER NOT NULL DEFAULT 0,
+    uptime_seconds REAL NOT NULL DEFAULT 0.0,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
+)
+"""
+
+TELEGRAM_BOT_USERS_DDL = """
+CREATE TABLE IF NOT EXISTS telegram_bot_users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id TEXT NOT NULL,
+    telegram_id INTEGER NOT NULL,
+    username TEXT,
+    first_name TEXT,
+    last_name TEXT,
+    language_code TEXT,
+    role TEXT NOT NULL DEFAULT 'user',
+    is_blocked INTEGER NOT NULL DEFAULT 0,
+    message_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
+)
+"""
+
+TELEGRAM_BOT_SESSIONS_DDL = """
+CREATE TABLE IF NOT EXISTS telegram_bot_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'idle',
+    context TEXT DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
+    last_message_at TEXT
+)
+"""
+
+TELEGRAM_BOT_MESSAGES_DDL = """
+CREATE TABLE IF NOT EXISTS telegram_bot_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    chat_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    direction TEXT NOT NULL,
+    text TEXT,
+    response_time_ms INTEGER,
+    error TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
+)
+"""
+
+TELEGRAM_BOT_ORCHESTRA_CONFIG_DDL = """
+CREATE TABLE IF NOT EXISTS telegram_bot_orchestra_config (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id TEXT NOT NULL UNIQUE,
+    enable_orchestra INTEGER NOT NULL DEFAULT 0,
+    max_fix_loops INTEGER NOT NULL DEFAULT 3,
+    include_conductor INTEGER NOT NULL DEFAULT 1,
+    include_planner INTEGER NOT NULL DEFAULT 1,
+    include_implementer INTEGER NOT NULL DEFAULT 1,
+    include_verifier INTEGER NOT NULL DEFAULT 1,
+    include_reviewer INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
+)
+"""
+
+TELEGRAM_BOT_ORCHESTRA_SESSIONS_DDL = """
+CREATE TABLE IF NOT EXISTS telegram_bot_orchestra_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id TEXT NOT NULL,
+    chat_id INTEGER NOT NULL,
+    session_id TEXT,
+    current_stage TEXT NOT NULL DEFAULT 'idle',
+    fix_loop_count INTEGER NOT NULL DEFAULT 0,
+    last_goal TEXT,
+    last_result TEXT,
+    last_status TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
+)
+"""
+
+TELEGRAM_BOT_ORCHESTRA_RUNS_DDL = """
+CREATE TABLE IF NOT EXISTS telegram_bot_orchestra_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id TEXT NOT NULL,
+    chat_id INTEGER NOT NULL,
+    session_id TEXT,
+    goal TEXT NOT NULL,
+    final_result TEXT,
+    total_loops INTEGER NOT NULL DEFAULT 0,
+    stages_completed TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
+    completed_at TEXT
+)
+"""
+
+
+def create_telegram_bot_tables(mgr: DatabaseManager) -> dict[str, Any]:
+    """Create the Telegram bot orchestration tables (idempotent, additive only).
+
+    Creates:
+      * telegram_bots             - bot configuration
+      * telegram_bot_users        - users who interacted with bots
+      * telegram_bot_sessions     - active bot sessions
+      * telegram_bot_messages     - message history for audit
+      * telegram_bot_orchestra_config - orchestra assignment per bot
+      * telegram_bot_orchestra_sessions - active orchestra sessions per chat
+      * telegram_bot_orchestra_runs   - completed loop runs for audit
+    """
+    from sqlalchemy import inspect as sa_inspect
+
+    inspector = sa_inspect(mgr.engine)
+    existing_tables = set(inspector.get_table_names())
+    created: list[str] = []
+    skipped: list[str] = []
+    errors: list[str] = []
+    wanted = (
+        ("telegram_bots", TELEGRAM_BOTS_DDL),
+        ("telegram_bot_users", TELEGRAM_BOT_USERS_DDL),
+        ("telegram_bot_sessions", TELEGRAM_BOT_SESSIONS_DDL),
+        ("telegram_bot_messages", TELEGRAM_BOT_MESSAGES_DDL),
+        ("telegram_bot_orchestra_config", TELEGRAM_BOT_ORCHESTRA_CONFIG_DDL),
+        ("telegram_bot_orchestra_sessions", TELEGRAM_BOT_ORCHESTRA_SESSIONS_DDL),
+        ("telegram_bot_orchestra_runs", TELEGRAM_BOT_ORCHESTRA_RUNS_DDL),
+    )
+    try:
+        with mgr.engine.connect() as conn:
+            for table, ddl in wanted:
+                if table in existing_tables:
+                    skipped.append(f"{table} (already exists)")
+                    continue
+                conn.execute(text(ddl))
+                created.append(table)
+            conn.commit()
+    except Exception as exc:
+        errors.append(f"telegram_bot_tables: {exc}")
+    return {"created": created, "skipped": skipped, "errors": errors}
+
+
+# Indexes for telegram tables
+TELEGRAM_INDEXES = [
+    "CREATE INDEX IF NOT EXISTS ix_telegram_bots_status ON telegram_bots(status)",
+    "CREATE INDEX IF NOT EXISTS ix_telegram_bot_users_bot_telegram ON telegram_bot_users(bot_id, telegram_id)",
+    "CREATE INDEX IF NOT EXISTS ix_telegram_bot_sessions_bot_user ON telegram_bot_sessions(bot_id, user_id)",
+    "CREATE INDEX IF NOT EXISTS ix_telegram_bot_messages_bot_time ON telegram_bot_messages(bot_id, created_at)",
+    "CREATE INDEX IF NOT EXISTS ix_telegram_orchestra_config_bot_id ON telegram_bot_orchestra_config(bot_id)",
+    "CREATE INDEX IF NOT EXISTS ix_telegram_orchestra_sessions_bot_chat ON telegram_bot_orchestra_sessions(bot_id, chat_id)",
+    "CREATE INDEX IF NOT EXISTS ix_telegram_orchestra_runs_bot_chat ON telegram_bot_orchestra_runs(bot_id, chat_id)",
+]
+
+
+def create_telegram_bot_indexes(mgr: DatabaseManager) -> dict[str, Any]:
+    """Create indexes for Telegram bot tables (idempotent)."""
+    from sqlalchemy import inspect as sa_inspect
+
+    inspector = sa_inspect(mgr.engine)
+    existing_tables = set(inspector.get_table_names())
+    created: list[str] = []
+    skipped: list[str] = []
+    errors: list[str] = []
+    try:
+        with mgr.engine.connect() as conn:
+            for idx_sql in TELEGRAM_INDEXES:
+                table_name = idx_sql.split("ON")[1].split("(")[0].strip() if "ON" in idx_sql else ""
+                if table_name in existing_tables:
+                    try:
+                        conn.execute(text(idx_sql))
+                        created.append(idx_sql.split("ON")[0].replace("CREATE INDEX IF NOT EXISTS", "").strip())
+                    except Exception as exc:
+                        errors.append(f"telegram index {idx_sql[:40]}: {exc}")
+                else:
+                    skipped.append(f"{table_name} (table missing)")
+            conn.commit()
+    except Exception as exc:
+        errors.append(f"telegram_bot_indexes: {exc}")
     return {"created": created, "skipped": skipped, "errors": errors}
