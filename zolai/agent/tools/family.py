@@ -72,8 +72,11 @@ def assert_handlers_cover_specs(
     serves the registry-wide table and any per-family table, and so a test can
     exercise it on a deliberately broken pair.
     """
-    want = set(specs)
-    have = set(handlers)
+    if isinstance(specs, dict):
+        want = set(specs.keys())
+    else:
+        want = set(s.name for s in specs)
+    have = set(handlers.keys())
     missing = sorted(want - have)
     extra = sorted(have - want)
     if missing or extra:

@@ -46,6 +46,7 @@ from .learning import (
     LEARNING_TOOL_NAMES,
 )
 from .learning_runs import LEARNING_RUN_SPECS, LEARNING_RUN_TOOL_NAMES
+from .telegram import ALL_SPECS as TELEGRAM_SPECS, TOOL_NAMES as TELEGRAM_TOOL_NAMES_LIST
 from .render import render_many
 from .types import ToolSpec, ToolSpecError
 
@@ -188,7 +189,7 @@ ADMIN_TOOLS: tuple[str, ...] = (
     "kb_research",
     "review_queue_submit",
     "provider_status",
-) + LEARNING_RUN_TOOL_NAMES
+) + LEARNING_RUN_TOOL_NAMES + tuple(TELEGRAM_TOOL_NAMES_LIST)
 
 #: Optional network tool (handler-gated on env + engine mode).
 OPTIONAL_TOOLS: tuple[str, ...] = ("web_search",)
@@ -307,6 +308,9 @@ SPECS: dict[str, ToolSpec] = {
     # Admin-only reads over the local learning cycle — run ledger, knowledge
     # versions, RAG index state (zolai/agent/tools/learning_runs.py).
     **LEARNING_RUN_SPECS,
+    # Telegram bot management — admin-only lifecycle and stats tools
+    # (zolai/agent/tools/telegram.py).
+    **{spec.name: spec for spec in TELEGRAM_SPECS},
 }
 
 

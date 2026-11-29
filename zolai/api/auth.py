@@ -111,6 +111,9 @@ VALID_ACTIONS: frozenset[str] = frozenset(
         # P2 amendment (31 → 33): agent run/list surface (docs/admin/permissions.md §2).
         "agent:read",
         "agent:run",
+        # P2 amendment: telegram bot management
+        "telegram:read",
+        "telegram:write",
     }
 )
 

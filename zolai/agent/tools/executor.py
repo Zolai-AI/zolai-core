@@ -23,6 +23,7 @@ from .foundation import FOUNDATION_HANDLERS
 from .language import LANGUAGE_HANDLERS
 from .learning import LEARNING_HANDLERS
 from .learning_runs import LEARNING_RUN_HANDLERS
+from .telegram import HANDLERS as TELEGRAM_HANDLERS
 from .registry import SPECS, get_tool
 from .types import ToolCall, ToolError, ToolErrorCode, ToolResult
 
@@ -355,6 +356,8 @@ HANDLERS = {
     **LEARNING_HANDLERS,
     # Read-only learning-cycle introspection (zolai/agent/tools/learning_runs.py).
     **LEARNING_RUN_HANDLERS,
+    # Telegram bot management (zolai/agent/tools/telegram.py).
+    **TELEGRAM_HANDLERS,
 }
 
 # Import-time: a published tool with no handler would be advertised and then

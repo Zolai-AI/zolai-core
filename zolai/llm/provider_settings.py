@@ -164,9 +164,15 @@ def _decrypt(payload: str) -> str:
         return ""
 
 
-def read_secret_ref(row: dict[str, Any]) -> str:
-    """Plaintext key for ``row`` (``""`` when absent or unresolvable)."""
-    ref = str(row.get("api_key_ref") or "")
+def read_secret_ref(row: Any) -> str:
+    """Plaintext key for ``row`` (``""`` when absent or unresolvable).
+
+    Accepts both dict rows and :class:`CatalogProvider` entries.
+    """
+    if hasattr(row, "get"):
+        ref = str(row.get("api_key_ref") or "")
+    else:
+        ref = str(getattr(row, "api_key_ref", None) or "")
     if ref.startswith(ENV_REF_PREFIX):
         return os.environ.get(ref[len(ENV_REF_PREFIX):], "").strip()
     if ref.startswith(ENC_REF_PREFIX):
