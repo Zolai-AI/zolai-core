@@ -1860,6 +1860,14 @@ zolai tests` clean.
 - `uv run pytest -q tests/test_teaching.py` → passing
 - `python -c "from zolai.teaching.ingestor import ZolaiIngestor; print('OK')"` → OK
 
+### Readiness check (this session)
+
+- `zolai/teaching/ingestor.py` — added `ZolaiIngestor.check_readiness()` using `zolai.data.db.table_exists(conn, "foundation_raw_corpus")` (portable across SQLite/PostgreSQL)
+- `zolai/teaching/mcp_bridge.py` — `_handle_status` now uses `table_exists()` instead of sqlite-only `sqlite_master` SQL; `/teaching/status` reports `ready` flag
+- `zolai/api/teaching_router.py` — `POST /teaching/ingest` raises HTTP 409 with a clear message when `foundation_raw_corpus` is missing
+- `tests/test_teaching.py` — +6 tests: `check_readiness` ready/not-ready, ingest 409 guard, ingest allowed when ready, status ready flag both ways
+- Full suite: no regressions
+
 ### Deferred / open
 
 - Full provider integration testing (ChatGPT/Gemini API keys) — schema-level only
