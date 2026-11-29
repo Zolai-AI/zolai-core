@@ -226,16 +226,13 @@ class TeachingToolSpecs:
         return {"ok": True, "data": data}
 
     def _handle_status(self, args: dict[str, Any]) -> dict[str, Any]:
-        from ..data.db import connect
+        from ..data.db import connect, table_exists, table_names_ordered
 
         try:
             conn = connect()
-            tables = conn.execute(
-                "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
-            ).fetchall()
-            table_names = [r[0] for r in tables]
-            ready = "foundation_raw_corpus" in table_names
-        except Exception:  # pragma: no cover — env-dependent
+            table_names = table_names_ordered(conn)
+            ready = table_exists(conn, "foundation_raw_corpus")
+        except Exception:  # pragma: no cover — env-dependent (misconfigured PG URL)
             ready = False
             table_names = []
         return {

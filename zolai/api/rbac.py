@@ -294,6 +294,7 @@ MEMBER_PREFIXES: tuple[str, ...] = (
     "/api/v1/foundation",
     "/api/v1/learning",
     "/api/v1/auth",
+    "/api/v1/teaching",
     # ``/desktop`` is a declared authed surface outside ``/api/v1``: 44 routes in
     # zolai/api/desktop_router.py + 7 in zolai/api/jsonl_router.py (51
     # ``(method, path)`` pairs). Every one of them is scope-gated at the route,

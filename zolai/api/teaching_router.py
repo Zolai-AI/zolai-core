@@ -58,6 +58,12 @@ def ingest(req: IngestRequest) -> dict[str, Any]:
     """Ingest raw text into ``foundation_raw_corpus`` with SHA256 provenance."""
     try:
         ingestor = ZolaiIngestor()
+        readiness = ingestor.check_readiness()
+        if not readiness["ready"]:
+            raise HTTPException(
+                status_code=409,
+                detail=readiness["message"],
+            )
         result = ingestor.ingest_text(
             req.text,
             source_type=req.source_type,
@@ -65,6 +71,8 @@ def ingest(req: IngestRequest) -> dict[str, Any]:
             batch_id=req.batch_id,
         )
         return {"status": "ok", "data": result}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise internal_http_error(
             exc,

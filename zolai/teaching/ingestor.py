@@ -16,7 +16,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from ..data.db import connect
+from ..data.db import connect, table_exists
 from ..shared.clock import stamp
 
 logger = logging.getLogger(__name__)
@@ -48,6 +48,38 @@ class ZolaiIngestor:
 
     def _conn(self):
         return connect(self.db_path)
+
+    def check_readiness(self) -> dict[str, Any]:
+        """Return whether ``foundation_raw_corpus`` exists in the configured store.
+
+        Uses :func:`zolai.data.db.table_exists`, which works on both SQLite
+        (``sqlite_master``) and PostgreSQL (``information_schema.tables``) so
+        the same check runs regardless of the configured engine.
+
+        Returns:
+            Dict with ``ready`` (bool), ``table`` (the table name), and a
+            human-readable ``message``.
+        """
+        try:
+            with self._conn() as conn:
+                ready = table_exists(conn, TABLE)
+        except Exception as exc:  # pragma: no cover — env-dependent (misconfigured PG URL)
+            return {
+                "ready": False,
+                "table": TABLE,
+                "message": f"readiness check failed: {exc}",
+            }
+        if ready:
+            return {
+                "ready": True,
+                "table": TABLE,
+                "message": f"{TABLE} table exists — ingest is ready.",
+            }
+        return {
+            "ready": False,
+            "table": TABLE,
+            "message": f"{TABLE} table is missing — create the raw layer before ingesting.",
+        }
 
     def _dedupe_and_insert(
         self,
