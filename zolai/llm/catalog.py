@@ -182,6 +182,22 @@ AI_PROVIDER_CATALOG: tuple[CatalogProvider, ...] = (
         env_keys=(),
         requires_key=False,
     ),
+    CatalogProvider(
+        id="nvidia",
+        name="NVIDIA",
+        adapter="openai",  # NVIDIA AI Foundation / NIM OpenAI-compatible endpoint
+        base_url="https://integrate.api.nvidia.com/v1/chat/completions",
+        models=(
+            "nvidia/nemotron-3-ultra-550b-a55b",
+            "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+            "mistralai/mistral-large-4-1t-a52b",
+        ),
+        docs="https://docs.nvidia.com/ai-foundation/",
+        env_keys=("NVIDIA_API_KEY",),
+        requires_key=True,
+    ),
 )
 
 #: Fast path id → entry.

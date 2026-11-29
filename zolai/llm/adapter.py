@@ -72,8 +72,10 @@ OPENAI_RESPONSES_FAMILY = "openai_responses"
 OPENAI_CHAT_FAMILY = "openai_chat"
 
 
-def sdk_family_for(row: dict[str, Any]) -> str:
+def sdk_family_for(row: Any) -> str:
     """Resolve the SDK family for a provider row.
+
+    Accepts either a DB row dict or a :class:`CatalogProvider` entry.
 
     Precedence:
       1. The row's ``sdk_family`` column (operator-set, stable).
@@ -86,10 +88,17 @@ def sdk_family_for(row: dict[str, Any]) -> str:
 
     Returns one of the ``*_FAMILY`` constants.
     """
-    explicit = str(row.get("sdk_family") or "").strip()
+    # Support both dict rows and CatalogProvider dataclass entries.
+    if hasattr(row, "get"):
+        # dict row from DB
+        explicit = str(row.get("sdk_family") or "").strip()
+        adapter = str(row.get("adapter") or "openai")
+    else:
+        # CatalogProvider dataclass entry
+        explicit = str(getattr(row, "sdk_family", None) or "").strip()
+        adapter = str(row.adapter or "openai")
     if explicit:
         return explicit
-    adapter = str(row.get("adapter") or "openai")
     # All current adapters speak OpenAI-compatible /chat/completions.
     return OPENAI_CHAT_FAMILY
 
@@ -108,6 +117,13 @@ def responses_reasoning_effort(model_id: str) -> str | None:
     # Deliberately return None here: capability lookup is wired at the call
     # site (services/ai equivalent) where the full row/catalog is available.
     return None
+
+
+def _row_get(row: Any, key: str, default: Any = None) -> Any:
+    """Get a value from a row dict or CatalogProvider entry."""
+    if hasattr(row, "get"):
+        return row.get(key, default)
+    return getattr(row, key, default)
 
 
 PROVIDER_REQUEST_FAILED = "PROVIDER_REQUEST_FAILED"
@@ -291,30 +307,48 @@ def _models(row: dict[str, Any]) -> list[str]:
     return [str(m) for m in parsed] if isinstance(parsed, list) else []
 
 
-def resolve_completions_url(row: dict[str, Any]) -> str:
-    """Row ``base_url`` override → catalog default (config for the brain)."""
-    override = str(row.get("base_url") or "").strip()
-    if override:
-        return override
-    entry = find_catalog(str(row.get("catalog_id") or ""))
+def resolve_completions_url(row: Any) -> str:
+    """Row ``base_url`` override → catalog default (config for the brain).
+
+    Accepts both dict rows and :class:`CatalogProvider` entries.
+    """
+    # Support both dict rows and CatalogProvider entries.
+    if hasattr(row, "get"):
+        base_url = str(row.get("base_url") or "").strip()
+        catalog_id = str(row.get("catalog_id") or "")
+    else:
+        base_url = str(row.base_url or "").strip()
+        catalog_id = str(row.id or "")
+    if base_url:
+        return base_url
+    entry = find_catalog(catalog_id)
     if entry is not None:
         default = catalog_default_base_url(entry)
         if default:
             return default
     raise ProviderError(
         PROVIDER_REQUEST_FAILED,
-        f"provider {row.get('catalog_id')!r} has no endpoint configured",
+        f"provider {catalog_id!r} has no endpoint configured",
     )
 
 
-def resolve_api_key(row: dict[str, Any]) -> str:
-    """API key for ``row``: ``env:NAME`` → env, ``enc:v1:`` → decrypt, else catalog env order."""
+def resolve_api_key(row: Any) -> str:
+    """API key for ``row``: ``env:NAME`` → env, ``enc:v1:`` → decrypt, else catalog env order.
+
+    Accepts both dict rows and :class:`CatalogProvider` entries.
+    """
     from .provider_settings import read_secret_ref  # lazy: avoids import cycle
+
+    # Support both dict rows and CatalogProvider entries.
+    if hasattr(row, "get"):
+        catalog_id = str(row.get("catalog_id") or "")
+    else:
+        catalog_id = str(row.id or "")
 
     direct = read_secret_ref(row)
     if direct:
         return direct
-    entry = find_catalog(str(row.get("catalog_id") or ""))
+    entry = find_catalog(catalog_id)
     if entry is None:
         return ""
     from .provider_settings import read_catalog_env_fallback
@@ -408,7 +442,11 @@ def build_chat_body(
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
 
-    adapter = str(row.get("adapter") or "openai")
+    # Support both dict rows and CatalogProvider entries.
+    if hasattr(row, "adapter"):
+        adapter = str(row.adapter or "openai")
+    else:
+        adapter = str(row.get("adapter") or "openai")
     family = sdk_family_for(row)
     if adapter == "brain":
         # Structural omission: the brain path never sees native tools.
@@ -459,20 +497,20 @@ def chat(
     url = resolve_completions_url(row)
     # User-provided key takes precedence over stored key
     key = user_api_key or resolve_api_key(row)
-    requires_key = bool(row.get("requires_key", 1))
+    requires_key = bool(_row_get(row, "requires_key", 1))
     if requires_key and not key:
         raise ProviderError(
             PROVIDER_KEY_MISSING,
-            f"provider {row.get('catalog_id')!r} needs an API key — provide one in the "
+            f"provider {_row_get(row, 'catalog_id')!r} needs an API key — provide one in the "
             "request or paste one in Admin → Settings or point it at an env: reference.",
         )
 
     headers = _auth_headers(key)
 
     body = build_chat_body(row, model, messages, tools=tools, temperature=temperature, max_tokens=max_tokens)
-    timeout = float(timeout_s or row.get("timeout_s") or 60)
+    timeout = float(timeout_s or _row_get(row, "timeout_s") or 60)
 
-    catalog_id = str(row.get("catalog_id") or "unknown")
+    catalog_id = str(_row_get(row, "catalog_id") or "unknown")
     cb = get_circuit_breaker(f"llm_{catalog_id}")
     turns = len(messages)
 
