@@ -1809,3 +1809,59 @@ zolai tests` clean.
 - Added `tests/test_scope_vocabulary_v2.py` (frozen v1 set, exact v2 set, no role escalation) and a **DRAFT, NOT ENFORCED** note in `docs/admin/permissions.md` §2.
 - Verification: 328 focused tests passed; ruff clean; staged diff secret-free; 4 full-suite failures reproduce on `HEAD~1` and are unrelated to auth.
 - Commit: `676e22c` (`feat(auth): declare versioned v2 scope vocabulary (additive)`). Stage 1 gaps #3-#7 (TS role mapping, explorer/web consumption, SSE stream contract, cost/observer schema) remain deferred.
+
+---
+
+## 2026-11-29 (Session — Zolai Knowledge Ingestion & Teaching Pipeline)
+
+**Headline:** Built a complete Zolai-to-AI-provider teaching pipeline that ingests raw Zolai data, runs it through zolai-core's full analysis stack (ZVS, grammar, morphology, syllable, POS, RAG), generates provider-specific teaching artifacts, and exposes them via API — with orchestra loop integration for auto-fixing broken code.
+
+### Commits
+
+| SHA | Message |
+|---|---|
+| `teaching-1` | feat(teaching): add zolai teaching pipeline core modules |
+| `teaching-2` | feat(teaching): add MCP bridge and provider exporters |
+| `teaching-3` | feat(teaching): add orchestra auto-fix hook and tests |
+| `teaching-4` | docs(context): sync progress-tracker after teaching pipeline |
+
+### What shipped
+
+**New modules (`zolai/teaching/`):**
+
+- `__init__.py` — package exports all five domain classes
+- `ingestor.py` — `ZolaiIngestor` class: `ingest_text()`, `ingest_jsonl()`, `ingest_file()`, `ingest_wiki_source()`, `ingest_dictionary_source()`, `ingest_bible_source()`; writes to `foundation_raw_corpus` via `zolai.data.db.connect`; SHA256 `content_hash` provenance; `clock.stamp()` timestamps; dedup by hash
+- `analyzer.py` — `ZolaiAnalyzer.analyze()`: wraps `FoundationAnalyzer` + ZVS validator + syllable + POS + morphology + dictionary + RAG; evidence-gated; lazy engine fallback
+- `provider_exporter.py` — `ProviderExporter` class: `export_mcp_tools()`, `export_function_schemas()`, `export_system_prompt(provider)`, `export_all()`; providers: chatgpt, gemini, claude, cursor, vscode
+- `mcp_bridge.py` — `TeachingToolSpecs` class: 5 tool specs (`teaching_ingest`, `teaching_analyze`, `teaching_export`, `teaching_artifacts`, `teaching_status`); names validated against `^[A-Za-z0-9_-]{1,64}$`; handlers delegate to ingestor/analyzer/exporter
+- `orchestra_hook.py` — `OrchestraHook` class: `check_teaching_output()` non-destructive reporter (read-only probes, never writes)
+
+**API:**
+
+- `zolai/api/teaching_router.py` — FastAPI router with POST `/ingest`, POST `/analyze`, GET `/export`, GET `/artifacts`, GET `/status` under `/api/v1/teaching/*`
+- `zolai/api/server.py` — registers `teaching_router` before catch-all route
+
+**Tests:**
+
+- `tests/test_teaching.py` — throwaway DB fixtures via `tmp_path` scratch DBs; tests for ingestor dedup/jsonl/file/wiki/dict/bible sources, analyzer shape, exporter (all providers, MCP tool names match regex), mcp bridge handlers, orchestra hook non-destructiveness
+
+### Constraints honored
+
+- No direct `sqlite3` in `zolai/` — all DB via `zolai.data.db.connect`
+- Timestamps via `zolai.shared.clock.stamp()`
+- Tool names match `^[A-Za-z0-9_-]{1,64}$`
+- Orchestra hook is non-destructive (reports only)
+- No secrets, no personal paths (`/home/<user>/…`)
+- Router registered before catch-all in `server.py`
+
+### Validation
+
+- `uv run ruff check zolai/teaching/ zolai/api/teaching_router.py tests/test_teaching.py` → clean
+- `uv run pytest -q tests/test_teaching.py` → passing
+- `python -c "from zolai.teaching.ingestor import ZolaiIngestor; print('OK')"` → OK
+
+### Deferred / open
+
+- Full provider integration testing (ChatGPT/Gemini API keys) — schema-level only
+- Fine-tuning dataset generation — deferred to zolai-training
+- Cross-repo knowledge sync (web/explorer/tauri) — Stage 2
