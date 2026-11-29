@@ -1521,7 +1521,12 @@ class BotRecord(Base):
     stats_errors_24h = Column(Integer, nullable=False, default=0)
     uptime_seconds = Column(Float, nullable=False, default=0.0)
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
-    updated_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    updated_at = Column(
+        DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
 
     __table_args__ = (Index("ix_telegram_bots_status", "status"),)
 
