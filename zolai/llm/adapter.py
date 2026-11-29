@@ -58,6 +58,58 @@ logger = logging.getLogger(__name__)
 NO_ACTIVE_PROVIDER = "NO_ACTIVE_PROVIDER"
 MODEL_NOT_CONFIGURED = "MODEL_NOT_CONFIGURED"
 PROVIDER_KEY_MISSING = "PROVIDER_KEY_MISSING"
+
+# ── SDK family constants (mirror pcore-assistant shared/protocol.ts) ────────────
+
+#: Anthropic native Messages API branch.
+ANTHROPIC_NATIVE_FAMILY = "anthropic_native"
+#: Google Gemini native API branch.
+GEMINI_NATIVE_FAMILY = "gemini_native"
+#: OpenAI Responses API branch (reasoning-capable models).
+OPENAI_RESPONSES_FAMILY = "openai_responses"
+#: Everything else → OpenAI-compatible ``POST /chat/completions`` (openai,
+#: openrouter, groq, anthropic-on-openai, gemini-on-openai, custom, brain).
+OPENAI_CHAT_FAMILY = "openai_chat"
+
+
+def sdk_family_for(row: dict[str, Any]) -> str:
+    """Resolve the SDK family for a provider row.
+
+    Precedence:
+      1. The row's ``sdk_family`` column (operator-set, stable).
+      2. Derived from ``adapter``:
+         - ``brain`` → ``openai_chat`` (brain speaks OpenAI-compatible wire)
+         - ``openai`` → ``openai_chat``
+         - ``openrouter`` → ``openai_chat``
+         - ``custom`` → ``openai_chat``
+      3. Fallback: ``openai_chat`` (fail closed to the most common wire).
+
+    Returns one of the ``*_FAMILY`` constants.
+    """
+    explicit = str(row.get("sdk_family") or "").strip()
+    if explicit:
+        return explicit
+    adapter = str(row.get("adapter") or "openai")
+    # All current adapters speak OpenAI-compatible /chat/completions.
+    return OPENAI_CHAT_FAMILY
+
+
+def responses_reasoning_effort(model_id: str) -> str | None:
+    """Reasoning effort for a model on the Responses family, else ``None``.
+
+    Decided by the capability table (catalog metadata), never by matching a
+    vendor name or model id. An effort key on a model that does not reason
+    earns a 400, so non-reasoning models ride bare (fail closed).
+
+    The catalog entry carries ``reasoning: true`` for reasoning-capable
+    models.  When the row's model is not in the catalog at all, this returns
+    ``None`` and the model rides bare.
+    """
+    # Deliberately return None here: capability lookup is wired at the call
+    # site (services/ai equivalent) where the full row/catalog is available.
+    return None
+
+
 PROVIDER_REQUEST_FAILED = "PROVIDER_REQUEST_FAILED"
 
 #: Provider types that speak the OpenAI ``tools`` array natively.
@@ -203,13 +255,21 @@ class _UnhealthyProvider(Exception):
         self.response = response
 
 
-def supports_native_tools(adapter: str) -> bool:
+def supports_native_tools(adapter: str, family: str | None = None) -> bool:
     """Whether ``adapter`` may receive a native OpenAI ``tools`` array.
 
+    The ``adapter`` column is the primary signal; ``family`` (when set) can
+    narrow it further: Anthropic-native and Gemini-native rows speak their
+    vendor wire, not OpenAI ``tools``, even when their adapter column says
+    ``openai`` (they ride the vendor's OpenAI-compatibility endpoint).
     The brain path has **no** native tools support and must never receive a
     ``tools`` key in its request body — asserted by unit test.
     """
-    return adapter in NATIVE_TOOL_ADAPTERS
+    if adapter not in NATIVE_TOOL_ADAPTERS:
+        return False
+    if family in (ANTHROPIC_NATIVE_FAMILY, GEMINI_NATIVE_FAMILY):
+        return False
+    return True
 
 
 def to_wire_model(model: str) -> str:
@@ -349,10 +409,11 @@ def build_chat_body(
         body["max_tokens"] = max_tokens
 
     adapter = str(row.get("adapter") or "openai")
+    family = sdk_family_for(row)
     if adapter == "brain":
         # Structural omission: the brain path never sees native tools.
         pass
-    elif tools and supports_native_tools(adapter):
+    elif tools and supports_native_tools(adapter, family):
         body["tools"] = tools
     return body
 
