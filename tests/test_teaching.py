@@ -8,9 +8,12 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
+from fastapi import HTTPException
 
+from zolai.api.teaching_router import IngestRequest, ingest
 from zolai.data.db import connect
 from zolai.teaching.analyzer import ZolaiAnalyzer
 from zolai.teaching.ingestor import ZolaiIngestor
@@ -293,3 +296,139 @@ class TestOrchestraHook:
         after = conn.execute(f"SELECT COUNT(*) FROM {RAW_TABLE}").fetchone()[0]
         conn.close()
         assert before == after
+
+
+# ── fixtures ──────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def scratch_db_no_table(tmp_path: Path) -> Path:
+    """A throwaway SQLite DB without the foundation_raw_corpus table."""
+    db_file = tmp_path / "teaching_scratch_no_table.db"
+    conn = connect(str(db_file))
+    conn.execute("CREATE TABLE IF NOT EXISTS other_table (id INTEGER PRIMARY KEY)")
+    conn.commit()
+    conn.close()
+    return db_file
+
+
+# ── readiness check ───────────────────────────────────────────────────
+
+
+class TestCheckReadiness:
+    def test_check_readiness_ready_when_table_exists(
+        self, ingestor: ZolaiIngestor, scratch_db: Path
+    ):
+        result = ingestor.check_readiness()
+        assert result["ready"] is True
+        assert result["table"] == RAW_TABLE
+        assert "exists" in result["message"]
+
+    def test_check_readiness_not_ready_when_table_missing(
+        self, scratch_db_no_table: Path
+    ):
+        ingestor = ZolaiIngestor(db_path=str(scratch_db_no_table))
+        result = ingestor.check_readiness()
+        assert result["ready"] is False
+        assert result["table"] == RAW_TABLE
+        assert "missing" in result["message"]
+
+
+# ── ingest readiness guard (router level) ─────────────────────────────
+
+
+class TestIngestReadinessGuard:
+    def _fake_ingestor(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        ready: bool,
+        message: str,
+        ingest_result: dict | None = None,
+    ) -> None:
+        """Replace ``ZolaiIngestor`` in the router module with a fake."""
+
+        class FakeIngestor:
+            def __init__(self, db_path: str | None = None) -> None:
+                pass
+
+            def check_readiness(self) -> dict[str, Any]:
+                return {"ready": ready, "table": RAW_TABLE, "message": message}
+
+            def ingest_text(
+                self,
+                text: str,
+                *,
+                source_type: str = "text",
+                source_path: str | None = None,
+                batch_id: str | None = None,
+            ) -> dict[str, Any]:
+                return ingest_result or {
+                    "imported": 1,
+                    "skipped": 0,
+                    "errors": 0,
+                    "content_hash": "x" * 64,
+                }
+
+        monkeypatch.setattr("zolai.api.teaching_router.ZolaiIngestor", FakeIngestor)
+
+    def test_ingest_guard_rejects_when_table_missing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        self._fake_ingestor(
+            monkeypatch,
+            ready=False,
+            message="foundation_raw_corpus table is missing — create the raw layer before ingesting.",
+        )
+        req = IngestRequest(text="Pasian in gam hi")
+        with pytest.raises(HTTPException) as exc:
+            ingest(req)
+        assert exc.value.status_code == 409
+        assert "missing" in str(exc.value.detail).lower()
+
+    def test_ingest_guard_allows_when_table_ready(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        self._fake_ingestor(
+            monkeypatch,
+            ready=True,
+            message="foundation_raw_corpus table exists — ingest is ready.",
+            ingest_result={"imported": 1, "skipped": 0, "errors": 0, "content_hash": "abc"},
+        )
+        req = IngestRequest(text="Pasian in gam hi")
+        result = ingest(req)
+        assert result["status"] == "ok"
+        assert result["data"]["imported"] == 1
+
+
+# ── status readiness flag (mcp bridge) ────────────────────────────────
+
+
+class TestStatusReadinessFlag:
+    def _patch_connect(
+        self, monkeypatch: pytest.MonkeyPatch, db_path: str
+    ) -> None:
+        """Route ``connect()`` calls inside the mcp bridge to a scratch DB."""
+        from zolai.data.db import connect as real_connect
+
+        def fake_connect(db_path_arg: str | None = None, **kwargs: Any):
+            return real_connect(db_path, **kwargs)
+
+        monkeypatch.setattr("zolai.data.db.connect", fake_connect)
+
+    def test_status_reports_ready_when_table_exists(
+        self, monkeypatch: pytest.MonkeyPatch, scratch_db: Path
+    ):
+        self._patch_connect(monkeypatch, str(scratch_db))
+        bridge = TeachingToolSpecs()
+        result = bridge.handle("teaching_status", {})
+        assert result["ok"] is True
+        assert result["data"]["ready"] is True
+
+    def test_status_reports_not_ready_when_table_missing(
+        self, monkeypatch: pytest.MonkeyPatch, scratch_db_no_table: Path
+    ):
+        self._patch_connect(monkeypatch, str(scratch_db_no_table))
+        bridge = TeachingToolSpecs()
+        result = bridge.handle("teaching_status", {})
+        assert result["ok"] is True
+        assert result["data"]["ready"] is False
