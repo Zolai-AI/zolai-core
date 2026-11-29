@@ -52,6 +52,7 @@ from ..api.record_review_router import router as record_review_router
 from ..api.records_router import router as records_router
 from ..api.role_requests_router import router as role_requests_router
 from ..api.security import SecurityHeadersMiddleware, cors_kwargs, get_cors_origins
+from ..api.teaching_router import router as teaching_router
 from ..api.tts import router as tts_router
 from ..api.user_text_router import router as user_text_router
 from ..api.word_engine_router import router as word_engine_router
@@ -590,6 +591,9 @@ def create_app() -> FastAPI:
     # `@app.get("/{path:path}")` at the bottom of this factory, otherwise the
     # catch-all shadows every metrics path.
     app.include_router(metrics_router)
+    # Teaching pipeline surface — MUST be registered before the catch-all
+    # `@app.get("/{path:path}")` below, otherwise the catch-all shadows it.
+    app.include_router(teaching_router, prefix="/api/v1")
     # P1 /api/v1 core surface (lexicon, linguistics, word-engine, records,
     # audit, record review) — same rule: register BEFORE the catch-all below.
     app.include_router(lexicon_router)
