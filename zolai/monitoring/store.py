@@ -362,10 +362,16 @@ def db_status() -> dict[str, Any]:
     wal_mode = "unknown"
     foreign_keys = False
     try:
-        with mgr.engine.connect() as conn:
-            mode = conn.exec_driver_sql("PRAGMA journal_mode").scalar()
-            wal_mode = str(mode).lower() if mode else "unknown"
-            foreign_keys = bool(conn.exec_driver_sql("PRAGMA foreign_keys").scalar())
+        if mgr.engine.dialect.name == "sqlite":
+            # sqlite-only probes: journal mode / FK enforcement are PRAGMAs.
+            with mgr.engine.connect() as conn:
+                mode = conn.exec_driver_sql("PRAGMA journal_mode").scalar()
+                wal_mode = str(mode).lower() if mode else "unknown"
+                foreign_keys = bool(conn.exec_driver_sql("PRAGMA foreign_keys").scalar())
+        else:
+            # PostgreSQL path: FKs are always enforced; WAL is a SQLite concept.
+            wal_mode = "n/a"
+            foreign_keys = True
     except Exception as exc:  # noqa: BLE001 — health must not raise
         logger.debug("db_status probe failed: %s", exc)
         writable = False

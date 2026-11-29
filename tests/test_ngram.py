@@ -4,8 +4,11 @@ All tests use small in-memory tables — no file I/O required.
 """
 from __future__ import annotations
 
+from zolai.data.repositories.extended import NgramRepository
+from zolai.data.schema_v2 import ensure_schema_v2, get_engine
 from zolai.knowledge.ngram import (
     _levenshtein,
+    build_ngram_tables,
     load_ngram_tables,
     predict_completion,
     predict_next,
@@ -39,20 +42,29 @@ BIGRAMS = {
     ("la", "x"): 60,
 }
 
-TABLES = {"unigrams": UNIGRAMS, "bigrams": BIGRAMS}
+TRIGRAMS = {
+    ("khi", "a", "hi"): 40,
+    ("khi", "a", "zong"): 15,
+    ("pasian", "in", "gam"): 90,
+    ("pasian", "in", "van"): 45,
+}
+
+TABLES = {"unigrams": UNIGRAMS, "bigrams": BIGRAMS, "trigrams": TRIGRAMS}
 
 
 # --- load_ngram_tables ---
 
 
 class TestLoadNgramTables:
-    def test_missing_path_returns_empty(self):
-        """load_ngram_tables on missing path returns empty dicts."""
+    def test_missing_path_returns_empty(self, scratch_db):
+        """load_ngram_tables on an empty scratch DB returns empty dicts."""
+        load_ngram_tables.cache_clear()
         result = load_ngram_tables("nonexistent/path/ngrams.jsonl")
-        assert result == {"unigrams": {}, "bigrams": {}}
+        assert result == {"unigrams": {}, "bigrams": {}, "trigrams": {}}
 
-    def test_cache_is_lru(self):
+    def test_cache_is_lru(self, scratch_db):
         """load_ngram_tables caches results via lru_cache."""
+        load_ngram_tables.cache_clear()
         result1 = load_ngram_tables("nonexistent/path/ngrams.jsonl")
         result2 = load_ngram_tables("nonexistent/path/ngrams.jsonl")
         assert result1 is result2  # same cached object
@@ -91,6 +103,16 @@ class TestPredictNext:
         results = predict_next("khi", top_k=1, tables=TABLES)
         assert len(results) == 1
         assert results[0] == ("a", 50)
+
+    def test_trigram_preferred_over_bigram_when_two_tokens_given(self):
+        """predict_next with 2+ tokens uses trigrams before backing off to bigrams."""
+        results = predict_next("khi a", top_k=2, tables=TABLES)
+        assert results == [("hi", 40), ("zong", 15)]
+
+    def test_trigram_backs_off_to_bigram(self):
+        """predict_next falls back to bigram on last token when trigram misses."""
+        results = predict_next("unknown khi", top_k=2, tables=TABLES)
+        assert results == [("a", 50), ("b", 30)]
 
 
 # --- predict_completion ---
@@ -197,3 +219,50 @@ class TestLevenshtein:
 
     def test_transposition(self):
         assert _levenshtein("ab", "ba") == 2
+
+
+class TestNgramPersistenceAndBuild:
+    def test_repository_roundtrip_unigram_bigram_trigram(self, tmp_path):
+        """NgramRepository persists and reloads 1-gram, 2-gram, and 3-gram tables."""
+        db_file = tmp_path / "ngram.db"
+        engine = get_engine(db_file)
+        ensure_schema_v2(engine)
+        repo = NgramRepository(engine)
+
+        inserted = repo.save_tables(TABLES)
+        assert inserted == len(UNIGRAMS) + len(BIGRAMS) + len(TRIGRAMS)
+
+        loaded = repo.as_tables()
+        assert loaded["unigrams"] == UNIGRAMS
+        assert loaded["bigrams"] == BIGRAMS
+        assert loaded["trigrams"] == TRIGRAMS
+        assert len(repo.top_trigrams(limit=2)) == 2
+
+    def test_build_ngram_tables_from_db_corpus(self, tmp_path):
+        """build_ngram_tables extracts 1/2/3-grams from SQLite corpus tables."""
+        import sqlite3
+
+        db_file = tmp_path / "corpus.db"
+        con = sqlite3.connect(db_file)
+        con.executescript(
+            """
+            CREATE TABLE bible_verses (zo_tdb77 TEXT, zo_tedim2010 TEXT);
+            INSERT INTO bible_verses VALUES (
+                'Pasian in vantung leh leitung a piangsak hi.',
+                'Pasian in van leh lei a bawl hi.'
+            );
+            INSERT INTO bible_verses VALUES ('Pasian in gam a piangsak hi.', NULL);
+            """
+        )
+        con.commit()
+        con.close()
+
+        out_path = build_ngram_tables(out_dir=tmp_path / "out", db_path=db_file)
+        assert out_path.exists()
+
+        repo = NgramRepository(get_engine(db_file))
+        loaded = repo.as_tables()
+        assert "pasian" in loaded["unigrams"]
+        assert ("pasian", "in") in loaded["bigrams"]
+        assert ("pasian", "in", "gam") in loaded["trigrams"]
+        assert predict_next("pasian in", top_k=2, tables=loaded)[0][0] in {"vantung", "van", "gam"}

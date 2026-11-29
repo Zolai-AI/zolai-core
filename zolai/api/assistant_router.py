@@ -23,10 +23,12 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..agent.loop import AGENT_MAX_TURNS, AGENT_TIMEOUT_S, run_agent_loop
@@ -34,10 +36,12 @@ from ..agent.synthesis import citations_from_results, make_chat_fn
 from ..agent.tools.executor import execute_tool
 from ..agent.tools.registry import allow_list
 from ..agent.tools.types import ToolCall
+from ..data.repositories import get_repository
 from ..engines import engine_mode, llm_allowed
 from ..shared.clock import stamp
 from . import auth, rbac
 from .errors import api_error
+from .ui_stream import UI_STREAM_HEADERS, stream_queued, tool_progress, ui_stream
 
 # ── Role-specific system prompts ──────────────────────────────────────────────
 
@@ -82,6 +86,46 @@ AGENT_ORCHESTRATOR_PROMPT = (
     "review_queue_submit, provider_status, web_search.\n"
     "7. One tool per turn. Max 3 turns. Cite everything."
 )
+
+# Optional response style / tone presets layered on top of the built-in prompt.
+VIBE_INSTRUCTIONS: dict[str, str] = {
+    "balanced": "Respond in a balanced, neutral tone — clear and helpful.",
+    "teacher": "Respond as a patient teacher: explain step by step, define terms, and encourage learning.",
+    "concise": "Respond concisely: get to the point quickly with only essential detail.",
+    "detailed": "Respond in detail: give thorough explanations, examples, and context when useful.",
+    "formal": "Respond in a formal, professional tone. Avoid contractions and slang.",
+    "casual": "Respond in a friendly, casual tone while staying accurate and helpful.",
+    "scholar": "Respond as a careful scholar: be precise, cite evidence, and distinguish facts from inference.",
+    "creative": "Respond with a creative, engaging voice while preserving factual accuracy.",
+}
+
+
+def _compose_system_prompt(
+    base: str,
+    *,
+    vibe: str | None = None,
+    custom_system_prompt: str | None = None,
+) -> str:
+    """Layer optional vibe and custom instructions onto a built-in prompt."""
+    prompt = base
+    vibe_key = (vibe or "").strip().lower()
+    if vibe_key:
+        vibe_text = VIBE_INSTRUCTIONS.get(vibe_key)
+        if vibe_text:
+            prompt = prompt + "\n\nTone/style:\n- " + vibe_text
+        else:
+            safe_vibe = re.sub(r"\s+", " ", vibe_key)[:120]
+            prompt = prompt + f"\n\nTone/style:\n- Respond with a {safe_vibe} tone."
+    custom = (custom_system_prompt or "").strip()
+    if custom:
+        custom = re.sub(r"\s+", " ", custom)[:4000]
+        prompt = (
+            prompt
+            + "\n\nAdditional user instructions (follow when they do not conflict with safety/citation rules):\n"
+            + custom
+        )
+    return prompt
+
 
 logger = logging.getLogger(__name__)
 
@@ -130,6 +174,14 @@ class ChatIn(BaseModel):
     model: str | None = None
     api_key: str | None = None
     user_provider: str | None = None
+    # Optional custom instructions layered on top of the built-in assistant prompt.
+    system_prompt: str | None = Field(default=None, max_length=8000)
+    # Optional response style/tone preset (e.g. balanced, teacher, concise, formal).
+    vibe: str | None = Field(default=None, max_length=64)
+    # Optional per-request generation knobs (playground-style tuning). Both are
+    # validated and forwarded to the provider wire only when set.
+    temperature: float | None = Field(default=None, ge=0.0, le=2.0)
+    max_tokens: int | None = Field(default=None, ge=1, le=8000)
 
 
 class ChatFeedbackIn(BaseModel):
@@ -346,6 +398,11 @@ def run_assistant(
     api_key: str | None = None,
     user_provider: str | None = None,
     allow_llm: bool = True,
+    on_tool_event: Callable[[dict[str, Any]], None] | None = None,
+    system_prompt: str | None = None,
+    vibe: str | None = None,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Shared runner: resolve provider → loop (or honest retrieval fallback).
 
@@ -361,13 +418,20 @@ def run_assistant(
     live provider is configured — the public route sets it for callers whose
     credential did not resolve, so anonymous traffic never spends provider
     budget. The response says so with ``generation_requires_auth: true``.
+
+    ``on_tool_event`` is the additive live-progress sink the streaming routes
+    use (``ui_stream.tool_progress`` wraps its shape): it fires once per tool
+    call started and once finished, and never changes the payload.
     """
     assistant = "admin" if admin else "public"
     allow = allow_list("admin" if admin else "public")
     started = time.monotonic()
 
-    # Select role-specific system prompt
-    system_prompt = ADMIN_ASSISTANT_PROMPT if admin else PUBLIC_ASSISTANT_PROMPT
+    # Select role-specific system prompt, then layer optional vibe/custom instructions.
+    base_system_prompt = ADMIN_ASSISTANT_PROMPT if admin else PUBLIC_ASSISTANT_PROMPT
+    system_prompt = _compose_system_prompt(
+        base_system_prompt, vibe=vibe, custom_system_prompt=system_prompt
+    )
 
     # Which reason to state matters: an anonymous caller on a deployment
     # that HAS a provider must not be told there is none — signing in is
@@ -400,6 +464,8 @@ def run_assistant(
     model=model,
     user_api_key=api_key,
     user_provider=user_provider,
+    temperature=temperature,
+    max_tokens=max_tokens,
 )
     except Exception as exc:  # ProviderError (stable codes) → honest fallback
         # Stable code only: ProviderError's str() embeds its message, which
@@ -430,6 +496,7 @@ def run_assistant(
         # behind the Cloudflare proxy gets a 524 instead of an answer.
         timeout_s=AGENT_TIMEOUT_S,
         native=bool(meta.get("native")),
+        on_tool_event=on_tool_event,
     )
     answer = str(loop_result.get("reply") or "").strip()
     trace = list(loop_result.get("tool_calls") or [])
@@ -624,7 +691,107 @@ def public_chat(body: ChatIn, request: Request) -> dict[str, Any]:
         body.message, admin=False, persist=False,
         provider=body.provider, model=body.model,
         allow_llm=authenticated,
+        system_prompt=body.system_prompt,
+        vibe=body.vibe,
+        temperature=body.temperature,
+        max_tokens=body.max_tokens,
     )
+
+
+def _assistant_stream_response(worker) -> StreamingResponse:
+    """Frame one queued worker as the AI SDK's SSE response."""
+    return StreamingResponse(
+        ui_stream(stream_queued(worker, error_message="The assistant could not answer.")),
+        media_type="text/event-stream",
+        headers=dict(UI_STREAM_HEADERS),
+    )
+
+
+@public_router.post("/chat/stream")
+def public_chat_stream(body: ChatIn, request: Request) -> StreamingResponse:
+    """Anonymous-safe **AI SDK UI message stream** of :func:`public_chat`.
+
+    Same guards, same honest payload — framed as ``text/event-stream``
+    chunks (``ui_stream``) so ``useChat`` from ``@ai-sdk/react`` renders
+    it directly: live tool progress as transient ``data-progress``
+    parts, then the finished answer as text deltas with ``data-tool`` /
+    ``data-citation`` / ``data-status`` parts. The JSON route stays the
+    contract; this is its streaming twin.
+
+    The guards run **before** the stream opens (a 400/404 is a real
+    status, never an in-stream error): the credential refusal, the
+    catalog validation, and the issue-#14 anonymous pin to the rule path
+    are identical to :func:`public_chat`.
+    """
+    from .providers_router import validate_selection
+
+    supplied = _supplied_credential_fields(body, request)
+    if supplied:
+        raise HTTPException(
+            status_code=400,
+            detail=api_error(
+                "caller_supplied_credentials_forbidden",
+                "This public endpoint never accepts credentials in the request "
+                "body. Server-side providers need no caller key; to use your own "
+                "key, sign in and use the admin chat instead.",
+                fields=supplied,  # field NAMES only — never the values
+            ),
+        )
+    validate_selection(body.provider, body.model, assistant="public")
+    allow_llm = _caller_is_authenticated(request)
+
+    def worker(on_progress, on_done) -> None:
+        try:
+            out = run_assistant(
+                body.message, admin=False, persist=False,
+                provider=body.provider, model=body.model,
+                allow_llm=allow_llm,
+                on_tool_event=lambda event: on_progress(tool_progress(event)),
+                system_prompt=body.system_prompt,
+                vibe=body.vibe,
+                temperature=body.temperature,
+                max_tokens=body.max_tokens,
+            )
+        except Exception:  # a real defect — the stream says so, never fakes
+            logger.exception("assistant stream (public) failed")
+            on_done(None)
+            return
+        on_done(out)
+
+    return _assistant_stream_response(worker)
+
+
+@admin_router.post("/chat/stream", dependencies=[ADMIN_ROLE_DEP, ADMIN_SCOPE_DEP])
+def admin_chat_stream(body: ChatIn, request: Request) -> StreamingResponse:
+    """Admin chat as an AI SDK UI message stream (strict role + scope).
+
+    Mirrors :func:`admin_chat` exactly — full tool set, per-request key /
+    provider overrides, optional ``persist`` — with the same chunk
+    framing as the public stream route.
+    """
+    from .providers_router import validate_selection
+
+    validate_selection(body.provider, body.model, assistant="admin")
+
+    def worker(on_progress, on_done) -> None:
+        try:
+            out = run_assistant(
+                body.message, admin=True, persist=body.persist,
+                provider=body.provider, model=body.model,
+                api_key=body.api_key, user_provider=body.user_provider,
+                on_tool_event=lambda event: on_progress(tool_progress(event)),
+                system_prompt=body.system_prompt,
+                vibe=body.vibe,
+                temperature=body.temperature,
+                max_tokens=body.max_tokens,
+            )
+        except Exception:
+            logger.exception("assistant stream (admin) failed")
+            on_done(None)
+            return
+        on_done(out)
+
+    return _assistant_stream_response(worker)
 
 
 @admin_router.post("/chat", dependencies=[ADMIN_ROLE_DEP, ADMIN_SCOPE_DEP])
@@ -636,6 +803,10 @@ def admin_chat(body: ChatIn, request: Request) -> dict[str, Any]:
     return run_assistant(
         body.message, admin=True, persist=body.persist,
         provider=body.provider, model=body.model, api_key=body.api_key, user_provider=body.user_provider,
+        system_prompt=body.system_prompt,
+        vibe=body.vibe,
+        temperature=body.temperature,
+        max_tokens=body.max_tokens,
     )
 
 
@@ -676,10 +847,6 @@ def assistant_feedback(body: ChatFeedbackIn, request: Request) -> dict[str, Any]
     the message/response pair for later analysis.
     Rate limited to 10 requests/minute/IP.
     """
-    from sqlalchemy import text as sa_text
-
-    from ..data.repositories import get_engine
-
     _check_feedback_rate(request)
 
     # Hash the client IP for basic deduplication (not PII)
@@ -687,43 +854,16 @@ def assistant_feedback(body: ChatFeedbackIn, request: Request) -> dict[str, Any]
     import hashlib
     ip_hash = hashlib.sha256(client_ip.encode()).hexdigest()[:16]
 
-    engine = get_engine()
-    with engine.begin() as conn:
-        # Ensure table exists (lazy creation for tests and fresh deployments)
-        conn.execute(
-            sa_text("""
-                CREATE TABLE IF NOT EXISTS assistant_chat_feedback (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    message TEXT NOT NULL,
-                    response TEXT NOT NULL,
-                    mode TEXT NOT NULL,
-                    retrieval_only INTEGER NOT NULL DEFAULT 0,
-                    provider TEXT NOT NULL DEFAULT '',
-                    model TEXT NOT NULL DEFAULT '',
-                    score INTEGER NOT NULL,
-                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
-                    ip_hash TEXT
-                )
-            """)
-        )
-        cursor = conn.execute(
-            sa_text("""
-                INSERT INTO assistant_chat_feedback
-                (message, response, mode, retrieval_only, provider, model, score, ip_hash)
-                VALUES (:message, :response, :mode, :retrieval_only, :provider, :model, :score, :ip_hash)
-            """),
-            {
-                "message": body.message,
-                "response": body.response,
-                "mode": body.mode,
-                "retrieval_only": 1 if body.retrieval_only else 0,
-                "provider": body.provider,
-                "model": body.model,
-                "score": body.score,
-                "ip_hash": ip_hash,
-            },
-        )
-        feedback_id = cursor.lastrowid
+    feedback_id = get_repository("assistant_feedback").record(
+        message=body.message,
+        response=body.response,
+        mode=body.mode,
+        retrieval_only=body.retrieval_only,
+        provider=body.provider,
+        model=body.model,
+        score=body.score,
+        ip_hash=ip_hash,
+    )
 
     return {"ok": True, "message": "Feedback recorded", "feedback_id": feedback_id}
 
@@ -739,141 +879,9 @@ def admin_feedback_stats(
     - mode: filter by 'public' or 'admin'
     - since: ISO datetime string (e.g. '2026-01-01')
     - limit: max rows to return for recent feedback list
+
+    SQL lives in
+    :class:`zolai.data.repositories.assistant.AssistantFeedbackRepository`.
     """
-    from sqlalchemy import text as sa_text
-
-    from ..data.repositories import get_engine
-
-    engine = get_engine()
-    with engine.connect() as conn:
-        # Ensure table exists
-        conn.execute(
-            sa_text("""
-                CREATE TABLE IF NOT EXISTS assistant_chat_feedback (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    message TEXT NOT NULL,
-                    response TEXT NOT NULL,
-                    mode TEXT NOT NULL,
-                    retrieval_only INTEGER NOT NULL DEFAULT 0,
-                    provider TEXT NOT NULL DEFAULT '',
-                    model TEXT NOT NULL DEFAULT '',
-                    score INTEGER NOT NULL,
-                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
-                    ip_hash TEXT
-                )
-            """)
-        )
-
-        # Build WHERE clause
-        where_clauses = []
-        params: dict[str, Any] = {"limit": limit}
-        if mode:
-            where_clauses.append("mode = :mode")
-            params["mode"] = mode
-        if since:
-            where_clauses.append("created_at >= :since")
-            params["since"] = since
-        where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
-
-        # Overall stats
-        stats = conn.execute(
-            sa_text(f"""
-                SELECT
-                    COUNT(*) as total,
-                    SUM(CASE WHEN score = 1 THEN 1 ELSE 0 END) as positive,
-                    SUM(CASE WHEN score = -1 THEN 1 ELSE 0 END) as negative,
-                    SUM(CASE WHEN score = 0 THEN 1 ELSE 0 END) as neutral,
-                    COUNT(DISTINCT ip_hash) as unique_ips
-                FROM assistant_chat_feedback
-                {where_sql}
-            """),
-            params,
-        ).fetchone()
-
-        # Recent feedback
-        recent = conn.execute(
-            sa_text(f"""
-                SELECT id, message, response, mode, retrieval_only, provider, model, score, created_at, ip_hash
-                FROM assistant_chat_feedback
-                {where_sql}
-                ORDER BY created_at DESC
-                LIMIT :limit
-            """),
-            params,
-        ).fetchall()
-
-        # By mode breakdown
-        by_mode = conn.execute(
-            sa_text("""
-                SELECT mode, COUNT(*) as count,
-                    SUM(CASE WHEN score = 1 THEN 1 ELSE 0 END) as positive,
-                    SUM(CASE WHEN score = -1 THEN 1 ELSE 0 END) as negative
-                FROM assistant_chat_feedback
-                GROUP BY mode
-            """)
-        ).fetchall()
-
-        # By provider/model breakdown
-        by_provider = conn.execute(
-            sa_text("""
-                SELECT provider, model, COUNT(*) as count,
-                    SUM(CASE WHEN score = 1 THEN 1 ELSE 0 END) as positive,
-                    SUM(CASE WHEN score = -1 THEN 1 ELSE 0 END) as negative
-                FROM assistant_chat_feedback
-                WHERE provider != '' OR model != ''
-                GROUP BY provider, model
-                ORDER BY count DESC
-            """)
-        ).fetchall()
-
-        # Daily trend (last 30 days)
-        daily = conn.execute(
-            sa_text("""
-                SELECT date(created_at) as day, COUNT(*) as count,
-                    SUM(CASE WHEN score = 1 THEN 1 ELSE 0 END) as positive,
-                    SUM(CASE WHEN score = -1 THEN 1 ELSE 0 END) as negative
-                FROM assistant_chat_feedback
-                WHERE created_at >= date('now', '-30 days')
-                GROUP BY date(created_at)
-                ORDER BY day DESC
-            """)
-        ).fetchall()
-
-    return {
-        "summary": {
-            "total": stats.total or 0,
-            "positive": stats.positive or 0,
-            "negative": stats.negative or 0,
-            "neutral": stats.neutral or 0,
-            "unique_ips": stats.unique_ips or 0,
-            "positive_rate": round((stats.positive or 0) / max(stats.total or 1, 1) * 100, 1),
-        },
-        "by_mode": [
-            {"mode": r.mode, "count": r.count, "positive": r.positive, "negative": r.negative}
-            for r in by_mode
-        ],
-        "by_provider": [
-            {"provider": r.provider, "model": r.model, "count": r.count, "positive": r.positive, "negative": r.negative}
-            for r in by_provider
-        ],
-        "daily_trend": [
-            {"day": r.day, "count": r.count, "positive": r.positive, "negative": r.negative}
-            for r in daily
-        ],
-        "recent": [
-            {
-                "id": r.id,
-                "message": r.message[:100] + ("..." if len(r.message) > 100 else ""),
-                "response": r.response[:100] + ("..." if len(r.response) > 100 else ""),
-                "mode": r.mode,
-                "retrieval_only": bool(r.retrieval_only),
-                "provider": r.provider,
-                "model": r.model,
-                "score": r.score,
-                "created_at": r.created_at,
-            }
-            for r in recent
-        ],
-    }
-
+    return get_repository("assistant_feedback").stats(mode=mode, since=since, limit=limit)
 

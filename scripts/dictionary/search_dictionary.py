@@ -1,6 +1,6 @@
 import json
 import os
-import sqlite3
+from zolai.data import db
 import sys
 
 DB_PATH = 'data/master_unified_dictionary.db'
@@ -10,7 +10,7 @@ def search(query):
         print(f"Error: Database {DB_PATH} not found. Run scripts/build_dictionary_db.py first.")
         return
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     c = conn.cursor()
     query = query.lower().strip()
 

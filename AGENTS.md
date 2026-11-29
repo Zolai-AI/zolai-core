@@ -60,6 +60,39 @@ manifest version, RAG feed). See `README.md` > Connect.
 - The server consumer-keys path (`/home/ubuntu/.zolai/consumer-keys.txt`) and its contents stay out of code, docs, and commit messages.
 - Canonical rules: workspace-root `AGENTS.md` § Secret Hygiene. Full procedure: `../context/code-standards.md` § Secret Hygiene — Prevention. Staged-change scan gate: `secret-scan` subagent; checklist: `secret-hygiene` skill. Do not duplicate that block here.
 
+## Data Access Invariants (2026-11-29)
+
+- **No direct `sqlite3` in `zolai/`.** All connections go through the generic
+  dual-engine layer `zolai.data.db` (`db.connect(path=None, timeout=…)` — the
+  only sanctioned DB-API surface: `?`/`:name` placeholders translated per
+  engine, dict-like rows, WAL/busy-timeout/FK pragmas on the SQLite path).
+  Allowlisted driver files: `zolai/data/db.py` (driver layer) and
+  `zolai/data/database.py` (SQLAlchemy engine wiring). Enforced by
+  `python3 scripts/audit_db_layers.py` (fails on violations).
+- **Storage is selected by configuration, never by code.** `connect()` with no
+  path opens the configured store: `ZOLAI_PG_URL`/`ZOLAI_POSTGRES_URL` set →
+  PostgreSQL (psycopg); unset → the canonical SQLite file (`ZOLAI_DB_PATH`).
+  An explicit non-core file path is always that SQLite file (scratch/builder
+  stores); `:memory:` always SQLite.
+- **Routers and feature modules do not own SQL.** Domain queries live in
+  repositories, obtained from the single factory
+  `zolai.data.repositories.get_repository(name)` (SQLAlchemy family + the
+  dual-engine `records`/`lexicon` driver family). The auth lanes follow the
+  same rule: `zolai/api/auth.py` and `zolai/api/session_auth.py` keep the
+  behaviour (caching, throttles, HMAC compare, role guards, audit policy) and
+  delegate every statement to `api_keys` / `audit_trail` /
+  `user_accounts` (`zolai/data/repositories/auth.py`, `accounts.py`); write
+  primitives take the caller's open transaction so guarded multi-statement
+  operations stay atomic. Services sit above repos;
+  API layers keep HTTP concerns only (status codes, scopes, cache headers).
+- **sqlite-only features stay marked.** PRAGMA tuning, file backups/restore,
+  `create_function` migrations and version probes live inside `zolai.data.db`
+  helpers (`db.pragma`, `db.backup_file`) or carry an explicit
+  `# sqlite-only` comment — never a half-ported equivalent.
+- Portability rules for SQL are the workspace standard (`?` placeholders, no
+  `strftime()`/`datetime('now')`/`CURRENT_TIMESTAMP` in SQL, ISO-8601 TEXT
+  timestamps via `zolai.shared.clock.stamp()`, `INSERT … ON CONFLICT` upserts).
+
 ## Workspace alignment (2026-11-24)
 
 `zolai-core` is the Python-authoritative language/data engine. This repo follows the

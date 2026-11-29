@@ -29,7 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
-import sqlite3
+from zolai.data import db
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -152,7 +152,7 @@ def run(
     except BaseException as exc:
         try:
             conn.rollback()
-        except sqlite3.Error:  # pragma: no cover — defensive
+        except db.Error:  # pragma: no cover — defensive
             pass
         conn.close()
         raise StepFailure(
@@ -162,7 +162,7 @@ def run(
     finally:
         try:
             conn.close()
-        except sqlite3.Error:  # pragma: no cover — defensive
+        except db.Error:  # pragma: no cover — defensive
             pass
 
     report: dict[str, Any] = {
@@ -221,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     except StepFailure as exc:
         print(f"ROLLBACK: {exc}", file=sys.stderr)
         return 1
-    except (sqlite3.Error, OSError) as exc:
+    except (db.Error, OSError) as exc:
         print(f"ROLLBACK: {exc}", file=sys.stderr)
         return 1
 

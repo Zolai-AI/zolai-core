@@ -7,7 +7,7 @@ Checks:
 - Row counts > 0
 - NULL/empty key counts
 """
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 
@@ -26,7 +26,7 @@ VALIDATIONS = [
 
 
 def validate_table(
-    cur: sqlite3.Cursor,
+    cur: db.DBCursor,
     table: str,
     key_col: str,
     index_name: str,
@@ -112,7 +112,7 @@ def main() -> bool:
         print(f"Database not found: {DB}")
         return False
 
-    conn = sqlite3.connect(str(DB))
+    conn = db.connect(str(DB))
     cur = conn.cursor()
 
     print("Phase 2C: Deduplication Validation")

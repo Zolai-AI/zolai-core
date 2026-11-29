@@ -1940,15 +1940,10 @@ class DatabaseManager:
         else:
             backup_path = Path(backup_path)
 
-        import sqlite3
+        # sqlite-only: file-level online backup lives in zolai.data.db.
+        from .db import backup_file
 
-        src = sqlite3.connect(str(db_file))
-        dst = sqlite3.connect(str(backup_path))
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-            src.close()
+        backup_file(db_file, backup_path)
         logger.info("Backed up %s → %s", db_file, backup_path)
         return backup_path
 
@@ -1973,19 +1968,13 @@ class DatabaseManager:
         if not Path(backup_path).exists():
             raise FileNotFoundError(f"Backup not found: {backup_path}")
 
-        import sqlite3
-
         # Fully dispose to release pooled connections
         self.dispose()
 
-        # Use SQLite backup API for clean restore
-        src = sqlite3.connect(str(backup_path))
-        dst = sqlite3.connect(str(db_file))
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-            src.close()
+        # Use SQLite backup API for clean restore (sqlite-only: zolai.data.db)
+        from .db import restore_file
+
+        restore_file(backup_path, db_file)
 
         # Remove WAL/SHM files left from old connections
         for suffix in ("-wal", "-shm"):

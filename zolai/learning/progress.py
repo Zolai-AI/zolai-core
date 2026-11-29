@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import math
 import re
-import sqlite3
+from .. data import db
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -68,16 +68,13 @@ class ProgressTracker:
         self._db_path = config.paths.zolai_db
         self.user_id = user_id
 
-    def _get_connection(self) -> sqlite3.Connection:
+    def _get_connection(self) -> db.DBConnection:
         """Get database connection."""
-        conn = sqlite3.connect(str(self._db_path), timeout=60.0)
-        conn.execute("PRAGMA busy_timeout = 60000")
-        conn.row_factory = sqlite3.Row
-        return conn
+        return db.connect(self._db_path, timeout=60.0)
 
     def _latest_review(
-        self, conn: sqlite3.Connection, word: str, user_id: str | None = None
-    ) -> sqlite3.Row | None:
+        self, conn: db.DBConnection, word: str, user_id: str | None = None
+    ) -> Any:
         """This learner's most recent SM-2 state for ``word``, if any.
 
         State lives in ``user_reviews`` (one row per review, keyed by
@@ -123,7 +120,7 @@ class ProgressTracker:
                 "status": "review",
             }
 
-        except sqlite3.Error as e:
+        except db.Error as e:
             logger.debug("Get next review failed: %s", e)
             return {
                 "word": word,
@@ -230,7 +227,7 @@ class ProgressTracker:
         finally:
             conn.close()
 
-    def _touch_streak(self, conn: sqlite3.Connection, reviewed_at: datetime) -> None:
+    def _touch_streak(self, conn: db.DBConnection, reviewed_at: datetime) -> None:
         """Record today's activity in ``user_streaks`` (type ``daily``).
 
         Same row as :meth:`get_streak` reads by default, so a review is what
@@ -401,7 +398,7 @@ class ProgressTracker:
         try:
             # Review state lives in user_reviews (see _latest_review); the
             # vocabulary table carries no per-learner columns.
-            recent: list[sqlite3.Row] = []
+            recent: list[Any] = []
             try:
                 cur.execute(
                     """SELECT word, quality, ease_factor
@@ -412,7 +409,7 @@ class ProgressTracker:
                     (user_id or self.user_id,),
                 )
                 recent = cur.fetchall()
-            except sqlite3.Error:
+            except db.Error:
                 recent = []
 
             if not recent:
@@ -527,7 +524,7 @@ class ProgressTracker:
                     (self.user_id,),
                 )
                 known = cur.fetchone()[0]
-            except sqlite3.Error:
+            except db.Error:
                 known = 0
 
             # Calculate level using thresholds
@@ -677,7 +674,7 @@ class ProgressTracker:
                 (uid, stamp(), limit),
             ).fetchall()
             return [dict(row) for row in rows]
-        except sqlite3.Error as e:
+        except db.Error as e:
             logger.debug("Get due reviews failed: %s", e)
             return []
         finally:

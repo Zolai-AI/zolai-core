@@ -129,6 +129,20 @@ def foreign_key_check(mgr: Any = None, *, write: bool = False) -> dict[str, Any]
     mgr = mgr if mgr is not None else get_manager()
     started = time.perf_counter()
     issues: list[dict[str, Any]] = []
+    if mgr.engine.dialect.name != "sqlite":
+        # sqlite-only: PRAGMA foreign_key_check. On PostgreSQL the server
+        # enforces FKs transactionally — violations fail the write itself, so
+        # there is nothing to check out-of-band and the store is reported clean.
+        report = {
+            "kind": KIND_FOREIGN_KEY,
+            "ok": True,
+            "issues": [],
+            "checked_at": stamp(),
+            "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+        }
+        if write:
+            _record(mgr, report)
+        return report
     with mgr.engine.connect() as conn:
         rows = conn.execute(text("PRAGMA foreign_key_check")).fetchall()
     for row in rows:
@@ -200,6 +214,12 @@ def full_integrity_check(mgr: Any = None, *, write: bool = True) -> dict[str, An
     from .database import get_manager
 
     mgr = mgr if mgr is not None else get_manager()
+    if mgr.engine.dialect.name != "sqlite":
+        # sqlite-only: PRAGMA integrity_check has no server-side equivalent.
+        # On PostgreSQL, verify with pg_amcheck outside the app.
+        from .db import DbError
+
+        raise DbError("full_integrity_check is SQLite-only (PRAGMA integrity_check)")
     started = time.perf_counter()
     with mgr.engine.connect() as conn:
         rows = conn.execute(text("PRAGMA integrity_check")).fetchall()

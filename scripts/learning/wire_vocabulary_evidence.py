@@ -41,7 +41,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sqlite3
+from zolai.data import db
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -99,15 +99,14 @@ def preflight(db_path: str | Path, *, min_bytes: int = MIN_TARGET_BYTES) -> Path
     return path
 
 
-def _connect(db_path: str | Path) -> sqlite3.Connection:
+def _connect(db_path: str | Path) -> db.DBConnection:
     # isolation_level=None → we own BEGIN IMMEDIATE / COMMIT / ROLLBACK.
-    conn = sqlite3.connect(str(db_path), timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
-    conn.row_factory = sqlite3.Row
+    conn = db.connect(str(db_path), timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
     conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     return conn
 
 
-def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+def _has_table(conn: db.DBConnection, name: str) -> bool:
     return (
         conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
@@ -129,7 +128,7 @@ def _empty_evidence() -> dict[str, Any]:
     }
 
 
-def collect_evidence(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+def collect_evidence(conn: db.DBConnection) -> dict[str, dict[str, Any]]:
     """Evidence per vocabulary headword (keys are lower-cased headwords).
 
     Every ``vocabulary`` headword gets an entry (0 sources when nothing backs
@@ -189,7 +188,7 @@ def collect_evidence(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
     return evidence
 
 
-def alignment_candidates(conn: sqlite3.Connection) -> dict[str, list[tuple[str, int]]]:
+def alignment_candidates(conn: db.DBConnection) -> dict[str, list[tuple[str, int]]]:
     """``zolai_word`` → [(english_word, hits)] with ≥3 hits, alpha-only, best first."""
     out: dict[str, list[tuple[str, int]]] = {}
     if not _has_table(conn, "word_alignments"):
@@ -210,7 +209,7 @@ def alignment_candidates(conn: sqlite3.Connection) -> dict[str, list[tuple[str, 
     return out
 
 
-def dictionary_candidates(conn: sqlite3.Connection) -> dict[str, str]:
+def dictionary_candidates(conn: db.DBConnection) -> dict[str, str]:
     """``zolai`` → first usable ``english_clean``/``english`` gloss."""
     out: dict[str, str] = {}
     if not _has_table(conn, "dictionary"):
@@ -232,7 +231,7 @@ def dictionary_candidates(conn: sqlite3.Connection) -> dict[str, str]:
     return out
 
 
-def curated_candidates(conn: sqlite3.Connection) -> dict[str, str]:
+def curated_candidates(conn: db.DBConnection) -> dict[str, str]:
     """``zolai_vocabulary.english`` — curated glosses used for corrupt-class fixes."""
     if not _has_table(conn, "zolai_vocabulary"):
         return {}
@@ -460,7 +459,7 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         print(str(exc), file=sys.stderr)
         return int(exc.code) if isinstance(exc.code, int) else 2
-    except (RuntimeError, sqlite3.Error, OSError) as exc:
+    except (RuntimeError, db.Error, OSError) as exc:
         print(f"ROLLBACK: {exc}", file=sys.stderr)
         return 1
 

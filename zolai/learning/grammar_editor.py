@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import re
-import sqlite3
+from .. data import db
 from typing import Any
 
 from ..config import config
@@ -38,10 +38,9 @@ class GrammarEditor:
     def __init__(self) -> None:
         self._db_path = config.paths.zolai_db
 
-    def _get_connection(self) -> sqlite3.Connection:
+    def _get_connection(self) -> db.DBConnection:
         """Get database connection."""
-        conn = sqlite3.connect(str(self._db_path))
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(str(self._db_path))
         return conn
 
     # ── CRUD operations ──────────────────────────────────────────────────

@@ -224,12 +224,17 @@ def export_all(request: ExportAllRequest):
 
 @router.get("/tables", dependencies=[Depends(require_scope(READ_SCOPE))])
 def list_tables():
-    """List all tables that have import logs."""
-    from sqlalchemy import create_engine, text
-    from sqlalchemy import inspect as sa_inspect
+    """List all tables that have import logs.
 
-    from zolai.config import config
-    engine = create_engine(f"sqlite:///{config.paths.zolai_db}")
+    Uses the configured store via :func:`zolai.data.database.get_manager` —
+    never a hardcoded ``sqlite:///`` URL (storage is selected by config).
+    """
+    from sqlalchemy import inspect as sa_inspect
+    from sqlalchemy import text
+
+    from ..data.database import get_manager
+
+    engine = get_manager().engine
     inspector = sa_inspect(engine)
 
     tables = inspector.get_table_names()

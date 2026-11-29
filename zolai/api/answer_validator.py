@@ -10,7 +10,7 @@ Runs three checks:
 
 import logging
 import re
-import sqlite3
+from .. data import db
 
 from .zvs_strict import check_response as zvs_check_response
 
@@ -86,7 +86,7 @@ class AnswerValidator:
         """
         issues: list[str] = []
         try:
-            conn = sqlite3.connect(self.db_path)
+            conn = db.connect(self.db_path)
             # Extract lowercase words (potential Zolai words)
             words = re.findall(r"\b[a-z]{3,}\b", text.lower())
             # Check a sample (max 10) to avoid slow queries

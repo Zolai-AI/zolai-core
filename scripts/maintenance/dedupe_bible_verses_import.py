@@ -24,7 +24,7 @@ target must be ≥1 GB before any write (0-byte decoy refused); backup first.
 from __future__ import annotations
 
 import argparse
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 from typing import Any
@@ -66,15 +66,14 @@ def preflight(db_path: str | Path, *, min_bytes: int = MIN_TARGET_BYTES) -> Path
     return path
 
 
-def _connect(db_path: str | Path) -> sqlite3.Connection:
+def _connect(db_path: str | Path) -> db.DBConnection:
     # isolation_level=None → we own BEGIN IMMEDIATE / COMMIT / ROLLBACK.
-    conn = sqlite3.connect(str(db_path), timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
-    conn.row_factory = sqlite3.Row
+    conn = db.connect(str(db_path), timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
     conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     return conn
 
 
-def table_present(conn: sqlite3.Connection) -> bool:
+def table_present(conn: db.DBConnection) -> bool:
     """A mature DB drops the staging table once the import is merged."""
     row = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='bible_verses_import'"
@@ -82,7 +81,7 @@ def table_present(conn: sqlite3.Connection) -> bool:
     return row is not None
 
 
-def score_columns(conn: sqlite3.Connection) -> list[str]:
+def score_columns(conn: db.DBConnection) -> list[str]:
     """Plan score columns that exist on this table (intersection, stable order)."""
     existing = {row[1] for row in conn.execute("PRAGMA table_info(bible_verses_import)")}
     return [col for col in SCORE_COLUMNS if col in existing]
@@ -91,7 +90,7 @@ def score_columns(conn: sqlite3.Connection) -> list[str]:
 # ── planning ────────────────────────────────────────────────────────────────
 
 
-def plan_dedupe(conn: sqlite3.Connection) -> dict[str, Any]:
+def plan_dedupe(conn: db.DBConnection) -> dict[str, Any]:
     """Compute keep/delete rowids without writing anything."""
     if not table_present(conn):
         # Nothing to dedupe: ``bible_verses_import`` is an import-time staging
@@ -171,7 +170,7 @@ def dedupe(db_path: str | Path, *, dry_run: bool = False) -> dict[str, Any]:
 
     Raises:
         RuntimeError: the table cannot be deduped safely (nothing written).
-        sqlite3.Error: any write failure rolls the whole transaction back.
+        db.Error: any write failure rolls the whole transaction back.
     """
     conn = _connect(db_path)
     try:
@@ -274,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         print(str(exc), file=sys.stderr)
         return int(exc.code) if isinstance(exc.code, int) else 2
-    except (RuntimeError, sqlite3.Error) as exc:
+    except (RuntimeError, db.Error) as exc:
         print(f"ROLLBACK: {exc}", file=sys.stderr)
         return 1
 

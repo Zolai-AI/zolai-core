@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import hashlib
 import shutil
-import sqlite3
 import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from ..data import db
+from ..data.db import DbError
 
 MIN_TARGET_BYTES = 1_000_000_000
 MIN_DISK_FREE_BYTES = 6_000_000_000
@@ -143,13 +145,11 @@ def restore_backup(db_path: str | Path, backup: str | Path) -> Path:
     return target
 
 
-def connect(db_path: str | Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(
-        str(db_path), timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
-    )
-    conn.row_factory = sqlite3.Row
-    conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
-    return conn
+def connect(db_path: str | Path) -> db.DBConnection:
+    """Autocommit connection via the generic layer (busy timeout included)."""
+    # isolation_level=None = autocommit: the learning scripts drive their own
+    # explicit BEGIN/COMMIT through this handle.
+    return db.connect(db_path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
 
 
 #: Backwards-compatible alias — the Bible script imports the private name.
@@ -157,32 +157,30 @@ _connect = connect
 
 
 def count_tables(
-    conn: sqlite3.Connection, tables: tuple[str, ...] = COUNTED_TABLES
+    conn: db.DBConnection, tables: tuple[str, ...] = COUNTED_TABLES
 ) -> dict[str, int]:
     """Row counts for every table in ``tables`` (absent tables count as 0)."""
     counts: dict[str, int] = {}
+    live = db.table_names(conn)
     for table in tables:
-        exists = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
-        ).fetchone()
         counts[table] = (
             int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
-            if exists
+            if table in live
             else 0
         )
     return counts
 
 
-def quick_check(conn: sqlite3.Connection) -> str:
-    """``PRAGMA quick_check`` — first (and only) verdict line."""
-    rows = conn.execute("PRAGMA quick_check").fetchall()
+def quick_check(conn: db.DBConnection) -> str:
+    """``PRAGMA quick_check`` — first (and only) verdict line (sqlite-only)."""
+    rows = db.pragma(conn, "quick_check")
     return "; ".join(str(row[0]) for row in rows)
 
 
-def checkpoint(conn: sqlite3.Connection) -> dict[str, Any]:
+def checkpoint(conn: db.DBConnection) -> dict[str, Any]:
     """Flush the WAL after a write round (stop-gate), without failing the run."""
     try:
-        row = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        row = db.pragma(conn, "wal_checkpoint(TRUNCATE)")[0]
         return {"ok": True, "busy": row[0], "log": row[1], "checkpointed": row[2]}
-    except sqlite3.Error as exc:  # non-WAL databases are a no-op here
+    except (db.Error, IndexError, DbError) as exc:  # non-WAL databases are a no-op here
         return {"ok": False, "error": str(exc)}

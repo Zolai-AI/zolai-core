@@ -12,7 +12,7 @@ Features:
 
 import json
 import logging
-import sqlite3
+from .. data import db
 from collections import Counter
 from dataclasses import dataclass
 
@@ -45,8 +45,7 @@ class SelfLearningEngine:
 
     def run_learning_cycle(self) -> LearningResult:
         """Run a complete learning cycle."""
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(self.db_path)
 
         result = LearningResult(
             new_words_found=0,

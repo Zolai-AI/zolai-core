@@ -150,3 +150,9 @@ def get_fallback_chain() -> FallbackChain:
     if _fallback_chain is None:
         _fallback_chain = FallbackChain()
     return _fallback_chain
+
+
+__all__ = [
+    "FallbackChain",
+    "get_fallback_chain",
+]

@@ -363,6 +363,7 @@ def chat(
     messages: list[dict[str, Any]],
     *,
     tools: list[dict[str, Any]] | None = None,
+    temperature: float | None = None,
     max_tokens: int | None = None,
     timeout_s: float | None = None,
     user_api_key: str | None = None,
@@ -407,7 +408,7 @@ def chat(
 
     headers = _auth_headers(key)
 
-    body = build_chat_body(row, model, messages, tools=tools, max_tokens=max_tokens)
+    body = build_chat_body(row, model, messages, tools=tools, temperature=temperature, max_tokens=max_tokens)
     timeout = float(timeout_s or row.get("timeout_s") or 60)
 
     catalog_id = str(row.get("catalog_id") or "unknown")
@@ -534,3 +535,12 @@ def _tool_call_input(call: dict[str, Any]) -> dict[str, Any]:
             return {"_raw": raw}
         return parsed if isinstance(parsed, dict) else {"_raw": parsed}
     return {}
+
+
+__all__ = [
+    "build_chat_body",
+    "chat",
+    "close_http_client",
+    "get_http_client",
+    "resolve_model",
+]

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import sqlite3
+from zolai.data import db
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -17,7 +17,7 @@ def log_msg(msg: str) -> None:
     print(f"[{ts}] {msg}")
     sys.stdout.flush()
 
-def export_dictionary(conn: sqlite3.Connection) -> None:
+def export_dictionary(conn: db.DBConnection) -> None:
     """Export dictionary to JSONL"""
     cursor = conn.cursor()
 
@@ -68,7 +68,7 @@ def export_dictionary(conn: sqlite3.Connection) -> None:
 
     log_msg(f"Exported patterns to {patterns_file}")
 
-def generate_report(conn: sqlite3.Connection) -> dict:
+def generate_report(conn: db.DBConnection) -> dict:
     """Generate learning report"""
     cursor = conn.cursor()
 
@@ -113,7 +113,7 @@ def main() -> int:
         log_msg(f"Database not found: {DB_PATH}")
         return 1
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
 
     # Generate report
     report = generate_report(conn)

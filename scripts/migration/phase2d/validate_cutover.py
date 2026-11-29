@@ -11,7 +11,7 @@ Exit codes: 0 = PASS, 1 = FAIL
 """
 import argparse
 import random
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 
@@ -50,24 +50,24 @@ TABLE_PAIRS = [
 SPOT_CHECK_ROWS = 100
 
 
-def get_row_count(cur: sqlite3.Cursor, table: str) -> int | None:
+def get_row_count(cur: db.DBCursor, table: str) -> int | None:
     """Return row count or None if table doesn't exist."""
     try:
         return cur.execute(f"SELECT COUNT(*) FROM [{table}]").fetchone()[0]
-    except sqlite3.OperationalError:
+    except db.OperationalError:
         return None
 
 
-def get_columns(cur: sqlite3.Cursor, table: str) -> list[str] | None:
+def get_columns(cur: db.DBCursor, table: str) -> list[str] | None:
     """Return column names or None if table doesn't exist."""
     try:
         return [row[1] for row in cur.execute(f"PRAGMA table_info([{table}])").fetchall()]
-    except sqlite3.OperationalError:
+    except db.OperationalError:
         return None
 
 
 def spot_check(
-    cur: sqlite3.Cursor,
+    cur: db.DBCursor,
     old_table: str,
     v2_table: str,
     key_col: str,
@@ -146,7 +146,7 @@ def main(db_path: Path) -> bool:
         print(f"ERROR: Database not found: {db_path}")
         return False
 
-    conn = sqlite3.connect(str(db_path))
+    conn = db.connect(str(db_path))
     cur = conn.cursor()
 
     print("=" * 72)

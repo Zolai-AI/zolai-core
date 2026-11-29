@@ -22,7 +22,7 @@ Works WITH or WITHOUT Gemini.
 
 import json
 import logging
-import sqlite3
+from .. data import db
 from dataclasses import asdict, dataclass
 from typing import Optional
 
@@ -91,8 +91,7 @@ class ComprehensiveAnalyzer:
 
     def analyze(self, word: str, language: str = "zo") -> ComprehensiveAnalysis:
         """Full linguistic analysis of a word."""
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(self.db_path)
 
         # 1. Basic dictionary data
         dict_data = self._get_dictionary(conn, word, language)

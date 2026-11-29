@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import sqlite3
+from zolai.data import db
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -15,11 +15,11 @@ def log_msg(msg: str) -> None:
     print(f"[{ts}] {msg}")
     sys.stdout.flush()
 
-def connect_db() -> sqlite3.Connection:
+def connect_db() -> db.DBConnection:
     """Connect to database"""
-    return sqlite3.connect(DB_PATH)
+    return db.connect(DB_PATH)
 
-def audit_quality(conn: sqlite3.Connection) -> dict:
+def audit_quality(conn: db.DBConnection) -> dict:
     """Audit dictionary quality"""
     cursor = conn.cursor()
 
@@ -56,7 +56,7 @@ def audit_quality(conn: sqlite3.Connection) -> dict:
 
     return stats
 
-def identify_gaps(conn: sqlite3.Connection) -> dict:
+def identify_gaps(conn: db.DBConnection) -> dict:
     """Identify gaps in dictionary"""
     cursor = conn.cursor()
 
@@ -85,7 +85,7 @@ def identify_gaps(conn: sqlite3.Connection) -> dict:
 
     return gaps
 
-def improve_entries(conn: sqlite3.Connection) -> int:
+def improve_entries(conn: db.DBConnection) -> int:
     """Improve entries with missing data"""
     cursor = conn.cursor()
     improved = 0

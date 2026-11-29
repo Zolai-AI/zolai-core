@@ -6,7 +6,7 @@ Includes SHA256 content hashing for integrity verification.
 Must run create_derived_tables.sql first to create the target tables.
 """
 import hashlib
-import sqlite3
+import sqlite3  # NOTE: sqlite-only one-shot migration (phase 2b): conn.create_function is a SQLite UDF; runs against file stores, never the server.
 import sys
 from pathlib import Path
 

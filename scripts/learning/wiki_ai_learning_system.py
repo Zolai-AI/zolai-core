@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
+from zolai.data import db
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -24,8 +24,8 @@ def log_msg(msg: str) -> None:
         f.write(line + "\n")
     sys.stdout.flush()
 
-def init_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+def init_db() -> db.DBConnection:
+    conn = db.connect(DB_PATH)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS wiki_concepts (
             id TEXT PRIMARY KEY,
@@ -154,7 +154,7 @@ def extract_vocabulary() -> dict:
 
     return vocab
 
-def merge_wiki_learning(conn: sqlite3.Connection, concepts: dict, rules: dict, vocab: dict) -> tuple[int, int, int]:
+def merge_wiki_learning(conn: db.DBConnection, concepts: dict, rules: dict, vocab: dict) -> tuple[int, int, int]:
     """Merge wiki learning into database"""
     cursor = conn.cursor()
     now = datetime.now().isoformat()
@@ -208,7 +208,7 @@ def merge_wiki_learning(conn: sqlite3.Connection, concepts: dict, rules: dict, v
     conn.commit()
     return concepts_added, rules_added, vocab_added
 
-def export_wiki_structure(conn: sqlite3.Connection) -> None:
+def export_wiki_structure(conn: db.DBConnection) -> None:
     """Export wiki structure as AI-readable format"""
     cursor = conn.cursor()
 
@@ -245,7 +245,7 @@ def export_wiki_structure(conn: sqlite3.Connection) -> None:
                 "confidence": confidence
             }, ensure_ascii=False) + "\n")
 
-def get_stats(conn: sqlite3.Connection) -> dict:
+def get_stats(conn: db.DBConnection) -> dict:
     """Get wiki learning stats"""
     cursor = conn.cursor()
     cursor.execute("SELECT COUNT(*) FROM wiki_concepts")

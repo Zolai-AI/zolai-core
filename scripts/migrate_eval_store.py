@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
+from zolai.data import db
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -37,13 +37,13 @@ def _snapshot(db_path: Path) -> dict[str, int]:
     """``"set/kind" -> rows`` for the current eval_cases contents."""
     if not db_path.exists():
         return {}
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = db.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         rows = conn.execute(
             "SELECT set_name, kind, COUNT(*) FROM eval_cases WHERE is_active = 1 "
             "GROUP BY set_name, kind ORDER BY set_name, kind"
         ).fetchall()
-    except sqlite3.OperationalError:
+    except db.OperationalError:
         return {}  # table not created yet
     finally:
         conn.close()
@@ -52,8 +52,7 @@ def _snapshot(db_path: Path) -> dict[str, int]:
 
 def _backup(db_path: Path, out_dir: Path) -> Path:
     """Dump both eval tables to JSON so the migration is undoable by hand."""
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-    conn.row_factory = sqlite3.Row
+    conn = db.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         payload = {
             "eval_sets": [dict(r) for r in conn.execute("SELECT * FROM eval_sets ORDER BY set_name")],
@@ -100,7 +99,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"preflight dump: {backup}")
 
     store.ensure_schema(db_path)
-    check = sqlite3.connect(str(db_path))
+    check = db.connect(str(db_path))
     try:
         ddl = check.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='eval_cases'").fetchone()[0]
     finally:

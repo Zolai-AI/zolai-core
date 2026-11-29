@@ -48,10 +48,9 @@ class QualityService:
         """Count null/empty values per column."""
         with self.engine.connect() as conn:
             # Get column names
-            cols = conn.execute(
-                text(f"PRAGMA table_info({table})")
-            ).fetchall()
-            col_names = [c[1] for c in cols]
+            from .. import db as _db
+
+            col_names = list(_db.sa_table_columns(conn, table))
 
             null_counts = {}
             for col in col_names:

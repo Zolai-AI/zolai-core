@@ -79,7 +79,7 @@ from __future__ import annotations
 import html
 import json
 import re
-import sqlite3
+from . import db
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -298,7 +298,7 @@ class CellOutcome:
 # ---------------------------------------------------------------------------
 
 
-def _bible_words(conn: sqlite3.Connection) -> set[str]:
+def _bible_words(conn: db.DBConnection) -> set[str]:
     """All Bible words (``zo_tdb77`` + ``zo_tedim2010``) — mirrors
     ``DatabaseManager.get_bible_words`` but bound to *this* store."""
     try:
@@ -306,7 +306,7 @@ def _bible_words(conn: sqlite3.Connection) -> set[str]:
             "SELECT zo_tdb77, zo_tedim2010 FROM bible_verses "
             "WHERE zo_tdb77 IS NOT NULL OR zo_tedim2010 IS NOT NULL"
         ).fetchall()
-    except sqlite3.Error:
+    except db.Error:
         return set()
     word_re = re.compile(r"[a-zA-Z]+")
     words: set[str] = set()
@@ -327,7 +327,7 @@ def _modern_registry() -> ExceptionRegistry:
     )
 
 
-def _scripture_registry(conn: sqlite3.Connection) -> ExceptionRegistry:
+def _scripture_registry(conn: db.DBConnection) -> ExceptionRegistry:
     """Default historical exceptions (rules_data) + this store's Bible words."""
     return ExceptionRegistry(
         rule_ids=set(HISTORICAL_EXCEPTIONS["rule_ids"]),
@@ -337,7 +337,7 @@ def _scripture_registry(conn: sqlite3.Connection) -> ExceptionRegistry:
     )
 
 
-def build_registries(conn: sqlite3.Connection) -> Registries:
+def build_registries(conn: db.DBConnection) -> Registries:
     """Build both ZVS exception registries for the store behind ``conn``."""
     return {"modern": _modern_registry(), "scripture": _scripture_registry(conn)}
 
@@ -556,7 +556,7 @@ def _headword_guard(en_headwords: set[str]) -> Callable[[str], bool]:
 
 
 def _en_headwords(
-    conn: sqlite3.Connection, scanned: Sequence[str]
+    conn: db.DBConnection, scanned: Sequence[str]
 ) -> set[str] | None:
     """Load the ``dictionary_en_zo`` headword set for the C1.1 gloss guard
     (``None`` when that table is not part of the scan)."""
@@ -675,27 +675,28 @@ def _resolve_db(db_path: Path | str | None) -> Path:
     return path
 
 
-def _connect(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(path), timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout=30000")
-    return conn
+def _connect(path: Path) -> db.DBConnection:
+    return db.connect(path, timeout=30)
 
 
-def _table_names(conn: sqlite3.Connection) -> set[str]:
-    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+def _table_names(conn: db.DBConnection) -> set[str]:
+    return db.table_names(conn)
 
 
-def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
-    return [r["name"] for r in conn.execute(f'PRAGMA table_info("{table}")')]
+def _columns(conn: db.DBConnection, table: str) -> list[str]:
+    return db.table_columns(conn, table)
 
 
-def _count(conn: sqlite3.Connection, table: str) -> int:
+def _count(conn: db.DBConnection, table: str) -> int:
     return int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
 
 
-def _unique_indexes(conn: sqlite3.Connection, table: str) -> list[tuple[str, ...]]:
-    """Column tuples of every UNIQUE index/constraint on *table*."""
+def _unique_indexes(conn: db.DBConnection, table: str) -> list[tuple[str, ...]]:
+    """Column tuples of every UNIQUE index/constraint on *table*.
+
+    # sqlite-only: PRAGMA index_list/index_info has no portable equivalent;
+    # this cleaner runs against a rebuildable file store, never the server.
+    """
     out: list[tuple[str, ...]] = []
     for idx in conn.execute(f'PRAGMA index_list("{table}")'):
         if not idx["unique"]:
@@ -710,7 +711,7 @@ def _unique_indexes(conn: sqlite3.Connection, table: str) -> list[tuple[str, ...
 
 def _unique_keys(
     spec: ColumnSpec,
-    row: sqlite3.Row,
+    row: db.DBConnection,
     cleaned: str,
     uniq: Sequence[tuple[str, ...]],
 ) -> list[tuple[tuple[str, ...], tuple[Any, ...]]]:
@@ -731,7 +732,7 @@ def _unique_keys(
 
 
 def _unique_conflict(
-    conn: sqlite3.Connection,
+    conn: db.DBConnection,
     table: str,
     keys: Sequence[tuple[tuple[str, ...], tuple[Any, ...]]],
     row_id: Any,
@@ -863,7 +864,7 @@ def _totals_from(sts: Sequence[dict[str, Any]]) -> dict[str, int]:
     return {k: sum(st[k] for st in sts) for k in keys}
 
 
-def _dup_groups(conn: sqlite3.Connection, table: str) -> int:
+def _dup_groups(conn: db.DBConnection, table: str) -> int:
     key = DUP_KEYS[table]
     where = " AND ".join(f'"{c}" IS NOT NULL' for c in key)
     sql = (
@@ -1111,7 +1112,7 @@ def run_clean(
                                 f'UPDATE "{table}" SET "{spec.column}" = ? WHERE id = ?',
                                 (outcome.cleaned, row_id),
                             )
-                        except sqlite3.IntegrityError:
+                        except db.IntegrityError:
                             # Safety net for conflicts the scan check cannot
                             # see (expression indexes, concurrent writers):
                             # skip the cell, never merge rows.
@@ -1307,7 +1308,7 @@ def _c1_1_category(
 
 
 def _revert_candidates(
-    conn: sqlite3.Connection, en_headwords: set[str] | None
+    conn: db.DBConnection, en_headwords: set[str] | None
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Derive the C1.1 revert set: one entry per ``corpus_clean_v1`` cell
     that is **still** in its corrupted state (live value == ``new_value``).
@@ -1327,7 +1328,7 @@ def _revert_candidates(
     }
     for key in REVERT_CATEGORIES:
         counts[f"pending_{key}"] = 0
-    latest: dict[tuple[str, int, str], sqlite3.Row] = {}
+    latest: dict[tuple[str, int, str], db.DBConnection] = {}
     rows = conn.execute(
         "SELECT table_name, row_id, field, old_value, new_value "
         "FROM data_audit_log WHERE reason = ? ORDER BY id",

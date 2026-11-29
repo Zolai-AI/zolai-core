@@ -125,11 +125,12 @@ start_api() {
   export ZOLAI_DB_PATH="${ZOLAI_DB_PATH:-$ZOLAI_DATA_ROOT/zolai.db}"
   say "db: $ZOLAI_DB_PATH"
 
-  say "starting API  :$API_PORT (nginx parity, 127.0.0.1)"
+  say "starting API  :$API_PORT (nginx parity, 127.0.0.1, reload on change)"
   (
     cd "$CORE"
     exec setsid "$py" -m uvicorn zolai.api.server:app \
-      --host 127.0.0.1 --port "$API_PORT" >>"$log" 2>&1
+      --host 127.0.0.1 --port "$API_PORT" \
+      --reload --reload-dir zolai >>"$log" 2>&1
   ) &
   echo "$!" >"$pf"
 

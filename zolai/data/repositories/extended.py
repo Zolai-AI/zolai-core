@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import text
@@ -48,22 +49,22 @@ class KGRepository(BaseRepository):
     ) -> int:
         """Upsert a node (idempotent on node_type+label+source+source_id)."""
         import json
-        
+
         props_json = json.dumps(properties, ensure_ascii=False)
         now = self._get_timestamp()
-        
+
         with self._engine.begin() as conn:
             # Check existing
             existing = conn.execute(
                 text("""
-                    SELECT id FROM kg_nodes 
-                    WHERE node_type = :nt AND label = :lbl 
-                    AND COALESCE(source, '') = COALESCE(:src, '') 
+                    SELECT id FROM kg_nodes
+                    WHERE node_type = :nt AND label = :lbl
+                    AND COALESCE(source, '') = COALESCE(:src, '')
                     AND COALESCE(source_id, '') = COALESCE(:sid, '')
                 """),
                 {"nt": node_type, "lbl": label, "src": source or "", "sid": source_id or ""},
             ).first()
-            
+
             if existing:
                 node_id = existing[0]
                 conn.execute(
@@ -119,9 +120,9 @@ class KGRepository(BaseRepository):
         if source:
             conditions.append("source = :source")
             params["source"] = source
-        
+
         where = "WHERE " + " AND ".join(conditions) if conditions else ""
-        
+
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(f"SELECT * FROM kg_nodes {where} ORDER BY id LIMIT :limit"),
@@ -142,22 +143,22 @@ class KGRepository(BaseRepository):
     ) -> int:
         """Upsert an edge (idempotent on source_id+target_id+relation)."""
         import json
-        
+
         if relation not in self.VALID_RELATIONS:
             raise ValueError(f"Invalid relation: {relation}. Valid: {self.VALID_RELATIONS}")
-        
+
         props_json = json.dumps(properties or {}, ensure_ascii=False)
         now = self._get_timestamp()
-        
+
         with self._engine.begin() as conn:
             existing = conn.execute(
                 text("""
-                    SELECT id FROM kg_edges 
+                    SELECT id FROM kg_edges
                     WHERE source_id = :sid AND target_id = :tid AND relation = :rel
                 """),
                 {"sid": source_id, "tid": target_id, "rel": relation},
             ).first()
-            
+
             if existing:
                 edge_id = existing[0]
                 conn.execute(
@@ -218,52 +219,52 @@ class KGRepository(BaseRepository):
         else:
             rel_filter = ""
             rel_params = []
-        
+
         if direction == "out":
             edge_sql = "source_id = :current AND target_id = next_id"
         elif direction == "in":
             edge_sql = "target_id = :current AND source_id = next_id"
         else:  # both
             edge_sql = "(source_id = :current AND target_id = next_id) OR (target_id = :current AND source_id = next_id)"
-        
+
         visited = set()
         queue = [(start_node_id, 0, [])]  # (node_id, depth, path)
         results = []
-        
+
         while queue and len(results) < max_nodes:
             current_id, depth, path = queue.pop(0)
             if current_id in visited or depth > max_depth:
                 continue
             visited.add(current_id)
-            
+
             # Get neighbors
             with self._engine.connect() as conn:
                 if direction == "out":
                     rows = conn.execute(
-                        text(f"SELECT target_id as next_id, relation, properties, confidence FROM kg_edges WHERE source_id = :current"),
+                        text("SELECT target_id as next_id, relation, properties, confidence FROM kg_edges WHERE source_id = :current"),
                         {"current": current_id},
                     ).fetchall()
                 elif direction == "in":
                     rows = conn.execute(
-                        text(f"SELECT source_id as next_id, relation, properties, confidence FROM kg_edges WHERE target_id = :current"),
+                        text("SELECT source_id as next_id, relation, properties, confidence FROM kg_edges WHERE target_id = :current"),
                         {"current": current_id},
                     ).fetchall()
                 else:
                     rows = conn.execute(
-                        text(f"""
+                        text("""
                             SELECT target_id as next_id, relation, properties, confidence FROM kg_edges WHERE source_id = :current
                             UNION ALL
                             SELECT source_id as next_id, relation, properties, confidence FROM kg_edges WHERE target_id = :current
                         """),
                         {"current": current_id},
                     ).fetchall()
-            
+
             for row in rows:
                 next_id = row[0]
                 if next_id not in visited:
                     new_path = path + [{"node_id": current_id, "relation": row[1], "edge_props": row[2], "edge_conf": row[3]}]
                     queue.append((next_id, depth + 1, new_path))
-        
+
         return results
 
     def get_neighbors(self, node_id: int, relation: str | None = None) -> list[dict[str, Any]]:
@@ -344,6 +345,35 @@ class KnowledgeVectorRepository(BaseRepository):
                 self.table.select().with_only_columns(self.table.c.embedding)
             ).fetchall()
         return [r.embedding or "[]" for r in rows]
+
+    def status_counts(self) -> dict[str, Any]:
+        """Knowledge-index status aggregates: rows, embedded rows, by source.
+
+        (``embedding`` is stored as JSON TEXT on both engines, so the
+        non-empty test stays portable.)
+        """
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT COUNT(*), "
+                    "COALESCE(SUM(CASE WHEN embedding IS NOT NULL AND embedding <> '' "
+                    "THEN 1 ELSE 0 END), 0) "
+                    "FROM knowledge_vectors"
+                )
+            ).first()
+            by_source = dict(
+                conn.execute(
+                    text(
+                        "SELECT source, COUNT(*) FROM knowledge_vectors "
+                        "GROUP BY source ORDER BY COUNT(*) DESC"
+                    )
+                ).all()
+            )
+        return {
+            "indexed_chunks": int(row[0] or 0),
+            "has_vectors": int(row[1] or 0) > 0,
+            "vectors_by_source": {str(k): int(v) for k, v in by_source.items()},
+        }
 
     def upsert_batch(
         self, records: Iterable[dict[str, Any]], batch_id: str = "manual"

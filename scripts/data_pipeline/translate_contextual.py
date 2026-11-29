@@ -1,4 +1,4 @@
-import sqlite3
+from zolai.data import db
 
 
 class ZVSTranslator:
@@ -13,7 +13,7 @@ class ZVSTranslator:
             text: The word/phrase to translate.
             register: 'conversational' (daily life) or 'formal' (Biblical/Literary).
         """
-        conn = sqlite3.connect(self.db_path)
+        conn = db.connect(self.db_path)
         cursor = conn.cursor()
 
         # Search for headword or translation

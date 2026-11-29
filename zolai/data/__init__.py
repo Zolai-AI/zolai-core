@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from . import db
 from .database import DatabaseManager, get_manager, init_db
 from .schemas import (
     BibleVerse,
@@ -19,6 +20,7 @@ __all__ = [
     "BibleVerse",
     "DatabaseManager",
     "DictionaryEntry",
+    "db",
     "GrammarPattern",
     "PhraseEntry",
     "ProvenanceEntry",

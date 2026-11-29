@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
+from zolai.data import db
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -23,9 +23,9 @@ def log_learning(data: dict) -> None:
     with open(LEARNING_LOG, "a", encoding="utf-8") as f:
         f.write(json.dumps(data, ensure_ascii=False) + "\n")
 
-def init_db() -> sqlite3.Connection:
+def init_db() -> db.DBConnection:
     """Initialize database"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS entries (
             id TEXT PRIMARY KEY,
@@ -205,7 +205,7 @@ def extract_bible_parallel(cycle: int) -> dict:
     log_msg(f"[Cycle {cycle}] Extracted {len(entries)} from Bible parallel")
     return entries
 
-def merge_and_learn(conn: sqlite3.Connection, existing: dict, extracted: dict, cycle: int) -> tuple[dict, int]:
+def merge_and_learn(conn: db.DBConnection, existing: dict, extracted: dict, cycle: int) -> tuple[dict, int]:
     """Merge extracted with existing and track learning"""
     cursor = conn.cursor()
     merged = existing.copy()
@@ -260,7 +260,7 @@ def merge_and_learn(conn: sqlite3.Connection, existing: dict, extracted: dict, c
     log_msg(f"[Cycle {cycle}] Merged {new_entries} new entries")
     return merged, new_entries
 
-def get_stats(conn: sqlite3.Connection, cycle: int) -> dict:
+def get_stats(conn: db.DBConnection, cycle: int) -> dict:
     """Get current statistics"""
     cursor = conn.cursor()
 

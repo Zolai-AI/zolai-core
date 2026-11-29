@@ -38,7 +38,6 @@ from datetime import timedelta
 from typing import Any
 
 from fastapi import HTTPException, Request
-from sqlalchemy import text
 
 from ..config import config
 from ..shared.clock import now, parse, stamp
@@ -311,6 +310,20 @@ def _get_manager() -> Any:
     return get_manager()
 
 
+def _keys_repo() -> Any:
+    """``api_keys`` SQL lives in the repository layer; resolved per call so
+    test/ops manager swaps (``_get_manager``) keep working."""
+    from ..data.repositories import get_repository
+
+    return get_repository("api_keys", engine=_get_manager().engine)
+
+
+def _audit_repo() -> Any:
+    from ..data.repositories import get_repository
+
+    return get_repository("audit_trail", engine=_get_manager().engine)
+
+
 def ensure_api_keys_table() -> dict[str, Any]:
     """Idempotently create ``api_keys`` (used by the CLI before any command)."""
     from ..data.migrations import create_api_keys_table
@@ -407,18 +420,14 @@ def touch_last_used(record: dict[str, Any]) -> None:
         _LAST_USED[int(key_id)] = now_mono
     last_used = stamp()
     try:
-        with _get_manager().engine.begin() as conn:
-            conn.execute(
-                text("UPDATE api_keys SET last_used_at = :stamp WHERE id = :id"),
-                {"stamp": last_used, "id": int(key_id)},
-            )
+        _keys_repo().touch_last_used(int(key_id), last_used)
     except Exception:
         # Bookkeeping must never fail a request.
         logger.debug("last_used_at update skipped for key %s", key_id)
 
 
 def _row_to_record(row: Any) -> dict[str, Any]:
-    record = dict(row._mapping)
+    record = dict(row) if isinstance(row, dict) else dict(row._mapping)
     try:
         record["scopes"] = json.loads(record.get("scopes") or "[]")
     except (TypeError, ValueError):
@@ -428,18 +437,10 @@ def _row_to_record(row: Any) -> dict[str, Any]:
 
 def _lookup_by_hash(key_hash: str) -> dict[str, Any] | None:
     """Hash-index lookup + constant-time compare + expiry/revocation checks."""
-    with _get_manager().engine.connect() as conn:
-        row = conn.execute(
-            text(
-                "SELECT id, name, key_prefix, key_hash, scopes, created_by, "
-                "created_at, expires_at, last_used_at, revoked_at "
-                "FROM api_keys WHERE key_hash = :h"
-            ),
-            {"h": key_hash},
-        ).first()
-    if row is None:
+    record = _keys_repo().lookup_by_hash(key_hash)
+    if record is None:
         return None
-    record = _row_to_record(row)
+    record = _row_to_record(record)
     # ``WHERE key_hash = :h`` is an indexed equality, so the stored digest can
     # only differ if the column were tampered with — this compare is
     # defense-in-depth, and compare_digest keeps that branch constant-time.
@@ -495,6 +496,12 @@ def resolve_key(plain: str | None) -> dict[str, Any] | None:
 # ---------------------------------------------------------------------------
 
 
+def _audit_repo_for(manager: Any) -> Any:
+    from ..data.repositories import get_repository
+
+    return get_repository("audit_trail", engine=manager.engine)
+
+
 def record_audit(
     *,
     row_id: int,
@@ -508,22 +515,18 @@ def record_audit(
     mgr = manager or _get_manager()
     changed = stamp()
     try:
-        with mgr.engine.begin() as conn:
-            conn.execute(
-                text(
-                    "INSERT INTO data_audit_log "
-                    "(table_name, row_id, field, old_value, new_value, changed_at, reason) "
-                    "VALUES ('api_keys', :row_id, :field, :old_value, :new_value, :changed_at, :reason)"
-                ),
-                {
-                    "row_id": int(row_id),
-                    "field": field,
-                    "old_value": old_value,
-                    "new_value": new_value,
-                    "changed_at": changed,
-                    "reason": reason,
-                },
-            )
+        repo = (
+            _audit_repo() if manager is None else _audit_repo_for(mgr)
+        )
+        repo.append(
+            table_name="api_keys",
+            row_id=row_id,
+            field=field,
+            old_value=old_value,
+            new_value=new_value,
+            changed_at=changed,
+            reason=reason,
+        )
     except Exception:
         # Never break the operation on an audit hiccup — but make it loud.
         logger.exception("data_audit_log write failed for api_keys row %s", row_id)
@@ -553,29 +556,20 @@ def create_api_key(
     expires_at = None
     if expires_days:
         expires_at = stamp(now() + timedelta(days=int(expires_days)))
-    params = {
-        "name": name,
-        "key_prefix": prefix,
-        "key_hash": key_hash,
-        "scopes": json.dumps(clean_scopes),
-        "created_by": str(created_by or "cli"),
-        "expires_at": expires_at,
-    }
+    keys = _keys_repo()
+    params = keys.key_params(
+        name=name,
+        key_prefix=prefix,
+        key_hash=key_hash,
+        scopes_json=json.dumps(clean_scopes),
+        created_by=str(created_by or "cli"),
+        expires_at=expires_at,
+    )
 
-    mgr = _get_manager()
     try:
-        with mgr.engine.begin() as conn:
-            conn.execute(
-                text(
-                    "INSERT INTO api_keys "
-                    "(name, key_prefix, key_hash, scopes, created_by, expires_at) "
-                    "VALUES (:name, :key_prefix, :key_hash, :scopes, :created_by, :expires_at)"
-                ),
-                params,
-            )
-            row = conn.execute(
-                text("SELECT * FROM api_keys WHERE key_hash = :h"), {"h": key_hash}
-            ).first()
+        with _get_manager().engine.begin() as conn:
+            keys.insert_key(conn, params)
+            row = keys.select_row_by_hash(key_hash, conn)
     except Exception as exc:
         message = str(exc)
         if "UNIQUE" in message.upper():
@@ -597,27 +591,13 @@ def create_api_key(
 
 def list_api_keys() -> list[dict[str, Any]]:
     """All key records (hashes only — no plaintext exists at rest)."""
-    with _get_manager().engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT id, name, key_prefix, key_hash, scopes, created_by, created_at, "
-                "expires_at, last_used_at, revoked_at FROM api_keys ORDER BY id"
-            )
-        ).fetchall()
-    return [_row_to_record(r) for r in rows]
+    return [_row_to_record(r) for r in _keys_repo().list_keys()]
 
 
 def get_api_key(key_id: int) -> dict[str, Any] | None:
     """Fetch one key record by id (or ``None``)."""
-    with _get_manager().engine.connect() as conn:
-        row = conn.execute(
-            text(
-                "SELECT id, name, key_prefix, key_hash, scopes, created_by, created_at, "
-                "expires_at, last_used_at, revoked_at FROM api_keys WHERE id = :id"
-            ),
-            {"id": int(key_id)},
-        ).first()
-    return _row_to_record(row) if row is not None else None
+    record = _keys_repo().get_key(int(key_id))
+    return _row_to_record(record) if record is not None else None
 
 
 def find_api_key(target: str) -> dict[str, Any] | None:
@@ -625,17 +605,8 @@ def find_api_key(target: str) -> dict[str, Any] | None:
     target = str(target).strip()
     if target.isdigit():
         return get_api_key(int(target))
-    with _get_manager().engine.connect() as conn:
-        row = conn.execute(
-            text(
-                "SELECT id, name, key_prefix, key_hash, scopes, created_by, created_at, "
-                "expires_at, last_used_at, revoked_at FROM api_keys "
-                "WHERE key_prefix = :p OR (key_prefix LIKE :like AND revoked_at IS NULL) "
-                "ORDER BY id LIMIT 1"
-            ),
-            {"p": target, "like": f"{target}%"},
-        ).first()
-    return _row_to_record(row) if row is not None else None
+    record = _keys_repo().find_by_prefix(target)
+    return _row_to_record(record) if record is not None else None
 
 
 def _unique_name(base: str) -> str:
@@ -665,31 +636,22 @@ def rotate_api_key(key_id: int, *, actor: str = "cli") -> dict[str, Any]:
     key_hash = hash_key(plain)
     prefix = derive_prefix(plain)
     new_name = _unique_name(f"{old['name']}")
-    mgr = _get_manager()
-    with mgr.engine.begin() as conn:
-        conn.execute(
-            text(
-                "INSERT INTO api_keys "
-                "(name, key_prefix, key_hash, scopes, created_by, expires_at) "
-                "VALUES (:name, :key_prefix, :key_hash, :scopes, :created_by, :expires_at)"
+    keys = _keys_repo()
+    with _get_manager().engine.begin() as conn:
+        keys.insert_key(
+            conn,
+            keys.key_params(
+                name=new_name,
+                key_prefix=prefix,
+                key_hash=key_hash,
+                scopes_json=json.dumps(old.get("scopes") or []),
+                created_by=str(old.get("created_by") or "cli"),
+                expires_at=old.get("expires_at"),
             ),
-            {
-                "name": new_name,
-                "key_prefix": prefix,
-                "key_hash": key_hash,
-                "scopes": json.dumps(old.get("scopes") or []),
-                "created_by": old.get("created_by") or "cli",
-                "expires_at": old.get("expires_at"),
-            },
         )
-        row = conn.execute(
-            text("SELECT * FROM api_keys WHERE key_hash = :h"), {"h": key_hash}
-        ).first()
+        row = keys.select_row_by_hash(key_hash, conn)
         revoked_at = stamp()
-        conn.execute(
-            text("UPDATE api_keys SET revoked_at = :revoked_at WHERE id = :id"),
-            {"revoked_at": revoked_at, "id": int(key_id)},
-        )
+        keys.revoke(conn, int(key_id), revoked_at)
     if row is None:  # pragma: no cover - defensive
         raise ValueError("rotation failed to persist the replacement key")
 
@@ -726,10 +688,7 @@ def revoke_api_key(key_id: int, *, actor: str = "cli") -> dict[str, Any]:
         raise ValueError(f"API key {key_id} is already revoked")
     revoked_at = stamp()
     with _get_manager().engine.begin() as conn:
-        conn.execute(
-            text("UPDATE api_keys SET revoked_at = :revoked_at WHERE id = :id"),
-            {"revoked_at": revoked_at, "id": int(key_id)},
-        )
+        _keys_repo().revoke(conn, int(key_id), revoked_at)
     invalidate_key_cache()
     record_audit(
         row_id=int(key_id),

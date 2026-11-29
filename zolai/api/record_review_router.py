@@ -13,8 +13,8 @@ Behaviour (api-design §11 — every mutation emits ``data_audit_log``):
   whitelist as ``GET /api/v1/records``, so ``*_import`` staging, ``api_keys``
   and ``data_audit_log`` itself can never be corrected here);
 - every corrected field must be a real, non-``id`` column of that table
-  (**400** otherwise — column names are validated against ``PRAGMA
-  table_info`` and values are always bound parameters);
+  (**400** otherwise — column names are validated against the live schema
+  and values are always bound parameters);
 - one ``data_audit_log`` row per written field (old → new, actor + reason);
 - ``review_status`` is set to ``reviewed`` **only where the column exists**
   (the L1.3 lexicon tables) — no columns are ever added: tables without it
@@ -25,14 +25,17 @@ Reads and the audit tail live in :mod:`zolai.api.records_router`.
 
 from __future__ import annotations
 
-import sqlite3
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from ..config import config
-from ..shared.clock import stamp
+from ..data.repositories import get_repository
+from ..data.repositories.records import (
+    ColumnNotCorrectable,
+    RecordNotFound,
+    TableUnavailable,
+)
 from . import auth
 from .records_router import RECORDS_WHITELIST
 
@@ -60,22 +63,9 @@ class RecordCorrectionIn(BaseModel):
     reason: str = Field(..., min_length=1, max_length=500, examples=["typo fix"])
 
 
-def _connect() -> sqlite3.Connection:
-    """Open the canonical SQLite store (one short-lived connection per call)."""
-    conn = sqlite3.connect(str(config.paths.db), timeout=10)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-
-def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
-    return [row["name"] for row in conn.execute(f'PRAGMA table_info("{table}")')]
-
-
-def _audit_value(value: Any) -> str | None:
-    """data_audit_log old/new values are TEXT — None stays NULL."""
-    if value is None:
-        return None
-    return value if isinstance(value, str) else str(value)
+def _records_repo():
+    """The records repository — SQL/audit writes live in the data layer."""
+    return get_repository("records")
 
 
 def _actor(request: Request) -> str:
@@ -104,80 +94,27 @@ def correct_record(
             },
         )
 
-    conn = _connect()
     try:
-        cols = _columns(conn, table)
-        if not cols:
-            raise HTTPException(
-                status_code=500,
-                detail={"error": "table_unavailable", "table": table},
-            )
-
-        row = conn.execute(f'SELECT * FROM "{table}" WHERE id = ?', (row_id,)).fetchone()
-        if row is None:
-            raise HTTPException(
-                status_code=404,
-                detail={"error": "row_not_found", "table": table, "id": row_id},
-            )
-
-        # Validate every requested column against the live schema — `id` is
-        # immutable and unknown names are rejected before any write.
-        updates: dict[str, Any] = {}
-        for field, value in body.corrected_fields.items():
-            if field == "id" or field not in cols:
-                raise HTTPException(
-                    status_code=400,
-                    detail={"error": "column_not_correctable", "table": table, "field": field},
-                )
-            updates[field] = value
-
-        # review_status only where the column already exists (L1.3 lexicon
-        # tables) — never ALTER a table from this route.
-        if "review_status" in cols and "review_status" not in updates:
-            if row["review_status"] != REVIEWED_STATUS:
-                updates["review_status"] = REVIEWED_STATUS
-
-        changed_at = stamp()
-        reason = f"record_review by {_actor(request)}: {body.reason}"
-
-        try:
-            for field, value in updates.items():
-                conn.execute(
-                    f'UPDATE "{table}" SET "{field}" = ? WHERE id = ?',
-                    (value, row_id),
-                )
-                conn.execute(
-                    "INSERT INTO data_audit_log "
-                    "(table_name, row_id, field, old_value, new_value, changed_at, reason) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        table,
-                        row_id,
-                        field,
-                        _audit_value(row[field]),
-                        _audit_value(value),
-                        changed_at,
-                        reason,
-                    ),
-                )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-
-        final_status = (
-            updates.get("review_status")
-            if "review_status" in updates
-            else (row["review_status"] if "review_status" in cols else None)
+        return _records_repo().apply_correction(
+            table,
+            row_id,
+            body.corrected_fields,
+            actor=_actor(request),
+            reason=body.reason,
+            reviewed_status=REVIEWED_STATUS,
         )
-        payload = {
-            "table": table,
-            "id": row_id,
-            "updated_fields": sorted(updates),
-            "review_status": final_status,
-            "audit_rows": len(updates),
-        }
-    finally:
-        conn.close()
-
-    return payload
+    except TableUnavailable:
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "table_unavailable", "table": table},
+        ) from None
+    except RecordNotFound as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"error": "row_not_found", "table": exc.table, "id": exc.row_id},
+        ) from None
+    except ColumnNotCorrectable as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={"error": "column_not_correctable", "table": exc.table, "field": exc.field},
+        ) from None

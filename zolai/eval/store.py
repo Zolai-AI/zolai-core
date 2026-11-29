@@ -16,7 +16,8 @@ The legacy ZolaiBench API (:func:`init_eval_db`, :func:`create_eval_set`,
 same two tables, so the POS trainer and the bench runner read the same rows the
 lane metrics do.
 
-The module is stdlib-only (``sqlite3`` + :mod:`zolai.config`) so the offline
+The module keeps to the generic data layer (``zolai.data.db``) +
+:mod:`zolai.config` so the offline
 evaluation package keeps its dependency-free guarantee.
 
 Field mapping (payloads are stored verbatim as JSON):
@@ -37,7 +38,7 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
+from .. data import db
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, cast
@@ -172,12 +173,14 @@ def legacy_store_path() -> Path:
     return Path(config.paths.db).parent / "zolai_eval.db"
 
 
-def _table_sql(conn: sqlite3.Connection, table: str) -> str | None:
+def _table_sql(conn: db.DBConnection, table: str) -> str | None:
+    # sqlite-only by design: the eval store is a local file DB (zolai_eval.db),
+    # never the canonical server store — schema-DDL introspection stays SQLite.
     row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
     return str(row[0]) if row and row[0] is not None else None
 
 
-def _widen_lane_check(conn: sqlite3.Connection) -> None:
+def _widen_lane_check(conn: db.DBConnection) -> None:
     """Rebuild ``eval_cases`` when its CHECK predates the gold lanes.
 
     The first stores constrained ``kind`` to the three metric lanes; gold
@@ -232,9 +235,8 @@ def ensure_schema(db_path: Path | str | None = None) -> Path:
     """
     path = Path(db_path) if db_path is not None else _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path))
+    conn = _open(path)
     try:
-        conn.execute("PRAGMA busy_timeout = 30000")
         if _table_sql(conn, "eval_sets") is None or _table_sql(conn, "eval_cases") is None:
             conn.executescript(_SCHEMA_SQL)
         else:
@@ -248,7 +250,7 @@ def ensure_schema(db_path: Path | str | None = None) -> Path:
     return path
 
 
-def _connect(db_path: Path | str | None = None, *, create: bool = False) -> sqlite3.Connection:
+def _connect(db_path: Path | str | None = None, *, create: bool = False) -> db.DBConnection:
     """Open a connection, creating the schema only when the caller writes.
 
     Read paths pass ``create=False``: a missing table is a legitimate state
@@ -256,18 +258,28 @@ def _connect(db_path: Path | str | None = None, *, create: bool = False) -> sqli
     read a write against the canonical store.
     """
     path = ensure_schema(db_path) if create else (Path(db_path) if db_path is not None else _db_path())
-    conn = sqlite3.connect(str(path))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout = 30000")
+    return _open(path)
+
+
+def _open(path: Path) -> db.DBConnection:
+    """Open the eval store through the generic layer.
+
+    sqlite-only pin: the store's insert flows (``import_records`` writes
+    ``eval_cases`` for sets seeded by a later call) predate the generic
+    layer, whose connections run with ``foreign_keys=ON``; pinning it OFF
+    here keeps the store's historical semantics on its local file DB.
+    """
+    conn = db.connect(str(path))
+    db.pragma(conn, "foreign_keys=OFF")
     return conn
 
 
-def _read(sql: str, params: Iterable[Any] = (), *, db_path: Path | str | None = None) -> list[sqlite3.Row]:
+def _read(sql: str, params: Iterable[Any] = (), *, db_path: Path | str | None = None) -> list[Any]:
     """Run a SELECT, treating a missing eval table as zero rows."""
     conn = _connect(db_path)
     try:
         return conn.execute(sql, tuple(params)).fetchall()
-    except sqlite3.OperationalError as exc:
+    except db.OperationalError as exc:
         if _NO_SUCH_TABLE in str(exc):
             return []
         raise
@@ -408,7 +420,7 @@ def _resolve_lane(set_name: str, kind: str | None) -> str:
 
 
 def _upsert_set(
-    conn: sqlite3.Connection,
+    conn: db.DBConnection,
     set_name: str,
     case_count: int,
     *,
@@ -437,7 +449,7 @@ def _upsert_set(
 
 
 def _replace_lane(
-    conn: sqlite3.Connection,
+    conn: db.DBConnection,
     set_name: str,
     lane: str,
     records: list[dict[str, Any]],
@@ -761,14 +773,13 @@ def migrate_legacy_store(
 
     Raises:
         FileNotFoundError: When the legacy store is not there.
-        sqlite3.OperationalError: When it lacks the expected tables.
+        db.OperationalError: When it lacks the expected tables.
     """
     legacy = Path(source) if source is not None else legacy_store_path()
     if not legacy.exists():
         raise FileNotFoundError(f"legacy eval store not found: {legacy}")
 
-    src = sqlite3.connect(str(legacy))
-    src.row_factory = sqlite3.Row
+    src = db.connect(str(legacy))
     try:
         sets = src.execute("SELECT name, task FROM eval_sets").fetchall()
         by_lane: dict[tuple[str, str], list[dict[str, Any]]] = {}

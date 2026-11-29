@@ -371,22 +371,27 @@ class TestPersonIdentity:
 
 
 class TestSingleWriterSourceShape:
-    """No module outside :mod:`session_auth` may write ``users.role``/``enabled``.
+    """No module outside the service + its repository may write ``users.role``/``enabled``.
 
     The guards (no self-role-change, no removing the last superadmin, nothing
     below superadmin touches an admin) live in ``set_user_role`` /
-    ``set_user_enabled``.  A second ``UPDATE users SET role`` anywhere in the
-    package is a second writer, and a second writer is an unguarded promotion —
-    which is why this reads the source instead of calling the API.
+    ``set_user_enabled`` (service) which delegate the statement itself to
+    ``UserAccountRepository`` (data layer).  A second ``UPDATE users SET role``
+    anywhere else in the package is a second writer, and a second writer is an
+    unguarded promotion — which is why this reads the source instead of
+    calling the API.
     """
 
     _RAW_SQL = re.compile(r"UPDATE\s+users\s+SET([^\n]*)", re.IGNORECASE)
     _CORE_UPDATE = re.compile(r"\.update\(\s*\{[^}]*(?:\"|')(?:role|enabled)(?:\"|')", re.IGNORECASE)
+    # session_auth = the guarded writers; accounts.py = the repository that
+    # holds their SQL primitives (no guard bypass: callers pass a txn).
+    _ALLOWED = ("session_auth.py", "accounts.py")
 
     def _offenders(self) -> list[str]:
         found: list[str] = []
         for path in sorted(ZOLAI_SRC.rglob("*.py")):
-            if path.name == "session_auth.py":
+            if path.name in self._ALLOWED:
                 continue
             for number, line in enumerate(
                 path.read_text(encoding="utf-8").splitlines(), start=1
@@ -402,16 +407,23 @@ class TestSingleWriterSourceShape:
     def test_only_the_service_writes_role_and_enabled(self) -> None:
         offenders = self._offenders()
         assert offenders == [], (
-            "users.role / users.enabled written outside session_auth — route the "
-            f"change through set_user_role/set_user_enabled instead: {offenders}"
+            "users.role / users.enabled written outside session_auth + its "
+            "repository — route the change through set_user_role/"
+            f"set_user_enabled instead: {offenders}"
         )
 
     def test_the_writer_really_is_in_the_service(self) -> None:
         """The other half: the guard must exist, not just be the only one there."""
         source = (ZOLAI_SRC / "api" / "session_auth.py").read_text(encoding="utf-8")
-        assert "UPDATE users SET role =" in source
-        assert "UPDATE users SET enabled =" in source
+        assert ".set_role(" in source
+        assert ".set_enabled(" in source
         assert "def set_user_role" in source and "def set_user_enabled" in source
+        # The SQL primitive lives in the repository, single-copy.
+        repo_source = (
+            ZOLAI_SRC / "data" / "repositories" / "accounts.py"
+        ).read_text(encoding="utf-8")
+        assert "UPDATE users SET role =" in repo_source
+        assert "UPDATE users SET enabled =" in repo_source
         # Both take the actor's role, so a call without one is a type error, not
         # an unguarded write.
         for name in ("set_user_role", "set_user_enabled"):

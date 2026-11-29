@@ -45,8 +45,12 @@ BIGRAMS = {
     ("khi", "c"): 20,
     ("le", "a"): 100,
 }
-TABLES = {"unigrams": UNIGRAMS, "bigrams": BIGRAMS}
-_EMPTY_TABLES: dict = {"unigrams": {}, "bigrams": {}}
+TRIGRAMS = {
+    ("pasian", "in", "gam"): 40,
+    ("pasian", "in", "van"): 25,
+}
+TABLES = {"unigrams": UNIGRAMS, "bigrams": BIGRAMS, "trigrams": TRIGRAMS}
+_EMPTY_TABLES: dict = {"unigrams": {}, "bigrams": {}, "trigrams": {}}
 
 #: Patch target inside the prediction module (its own import binding).
 _NGRAM = "zolai.api.prediction_api.load_ngram_tables"
@@ -120,6 +124,18 @@ class TestNextWord:
         assert predictions, "expected unigram backoff for an unknown word"
         assert predictions[0] == {"next": "le", "count": 200}  # most frequent unigram
 
+    def test_trigram_context_next_word(self, client: TestClient) -> None:
+        with patch(_NGRAM, return_value=TABLES):
+            resp = client.get(
+                "/api/v1/predictions/next",
+                params={"word": "pasian in", "top_k": 2},
+            )
+        assert resp.status_code == 200
+        assert resp.json()["predictions"] == [
+            {"next": "gam", "count": 40},
+            {"next": "van", "count": 25},
+        ]
+
     def test_empty_tables(self, client: TestClient) -> None:
         with patch(_NGRAM, return_value=_EMPTY_TABLES):
             resp = client.get("/api/v1/predictions/next", params={"word": "khi"})
@@ -180,6 +196,7 @@ class TestHealth:
         assert data["tables_loaded"] is True
         assert data["unigram_count"] == len(UNIGRAMS)
         assert data["bigram_count"] == len(BIGRAMS)
+        assert data["trigram_count"] == len(TRIGRAMS)
 
     def test_health_empty_tables(self, client: TestClient) -> None:
         with patch(_NGRAM, return_value=_EMPTY_TABLES):

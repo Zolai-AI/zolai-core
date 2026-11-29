@@ -3,7 +3,7 @@ import hashlib
 import json
 import logging
 import re
-import sqlite3
+from .. data import db
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -42,8 +42,8 @@ class CrawlerState:
     def __init__(self, db_path: Path):
         self.db_path = db_path
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(str(db_path))
-        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn = db.connect(db_path)
+        db.pragma(self.conn, "journal_mode=WAL")  # local file store: sqlite path
         self._init_tables()
 
     def _init_tables(self):

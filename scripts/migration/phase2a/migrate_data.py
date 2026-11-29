@@ -6,7 +6,7 @@ Includes content hashing for integrity verification.
 """
 import hashlib
 import os
-import sqlite3
+import sqlite3  # NOTE: sqlite-only one-shot migration (phase 2a): conn.create_function('sha256') is a SQLite UDF; runs against file stores, never the server.
 import sys
 from pathlib import Path
 

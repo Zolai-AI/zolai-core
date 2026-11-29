@@ -13,7 +13,7 @@ word_usage. All expensive queries use @lru_cache for performance.
 from __future__ import annotations
 
 import logging
-import sqlite3
+from .. data import db
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
@@ -57,9 +57,8 @@ class CorpusAnalyzer:
     def __init__(self) -> None:
         self._db_path = config.paths.zolai_db
 
-    def _get_connection(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self._db_path))
-        conn.row_factory = sqlite3.Row
+    def _get_connection(self) -> db.DBConnection:
+        conn = db.connect(str(self._db_path))
         return conn
 
     # ── N-gram extraction ─────────────────────────────────────────────────

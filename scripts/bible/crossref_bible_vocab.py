@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -129,7 +129,7 @@ def build_tbr17_parallel(tbr17: dict[str, str], kjv: dict[str, str]) -> int:
 
 # ── DB helpers ────────────────────────────────────────────────────────────────
 
-def db_insert(entry: dict, conn: sqlite3.Connection) -> bool:
+def db_insert(entry: dict, conn: db.DBConnection) -> bool:
     cur = conn.cursor()
     hw = entry["zolai"].strip()
     cur.execute("SELECT id FROM entries WHERE LOWER(headword)=?", (hw.lower(),))
@@ -153,7 +153,7 @@ def db_insert(entry: dict, conn: sqlite3.Connection) -> bool:
     return True
 
 
-def db_update_number(entry: dict, conn: sqlite3.Connection) -> None:
+def db_update_number(entry: dict, conn: db.DBConnection) -> None:
     cur = conn.cursor()
     hw = entry["zolai"].strip()
     cur.execute("SELECT id, raw_json FROM entries WHERE LOWER(headword)=?", (hw.lower(),))
@@ -248,7 +248,7 @@ def simple_align(word: str, zo_text: str, en_text: str) -> list[str]:
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def main() -> int:
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
 
     # 1. Fix number words
     print("Fixing number words in DB...", flush=True)

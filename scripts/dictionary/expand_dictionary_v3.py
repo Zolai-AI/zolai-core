@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
+from zolai.data import db
 import sys
 from collections import defaultdict
 from datetime import datetime
@@ -18,9 +18,9 @@ def log_msg(msg: str) -> None:
     print(f"[{ts}] {msg}")
     sys.stdout.flush()
 
-def init_db() -> sqlite3.Connection:
+def init_db() -> db.DBConnection:
     """Initialize SQLite database"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS entries (
             id TEXT PRIMARY KEY,
@@ -238,7 +238,7 @@ def merge_entries(en_zo: dict, extracted: dict) -> dict:
     log_msg(f"Merged {added} new entries")
     return merged
 
-def save_to_db(conn: sqlite3.Connection, en_zo: dict, zo_en: dict) -> None:
+def save_to_db(conn: db.DBConnection, en_zo: dict, zo_en: dict) -> None:
     """Save dictionary to SQLite database"""
     cursor = conn.cursor()
 

@@ -13,18 +13,23 @@ in both ``warn`` and ``enforce``; a present key without the scope is 403.
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 # The documented per-run wall-clock budget. Imported at module scope (not inside
 # the health handler) because the run route now actually enforces it.
 from ..agent.loop import AGENT_TIMEOUT_S
 from . import auth
+from .ui_stream import UI_STREAM_HEADERS, phase_progress, stream_queued, tool_progress, ui_stream
 
 router = APIRouter(prefix="/api/v1/agent", tags=["agent"])
+
+logger = logging.getLogger(__name__)
 
 RUN_DEP = Depends(auth.require_scope("agent:run", strict=True))
 READ_DEP = Depends(auth.require_scope("agent:read", strict=True))
@@ -193,6 +198,62 @@ def create_run(body: RunIn, request: Request) -> dict[str, Any]:
     run["requested_model"] = body.model or ""
     run["requested_api_key"] = body.api_key is not None
     return run
+
+
+@router.post("/runs/stream", dependencies=[RUN_DEP])
+def create_run_stream(body: RunIn, request: Request) -> StreamingResponse:
+    """One agent run as an AI SDK UI message stream.
+
+    Same strict scope, same rate bucket, same orchestrator as
+    :func:`create_run` — framed for ``useChat``: each completed phase
+    (research/build/review/shipped) and each tool call rides out as a
+    transient ``data-progress`` chunk while the run works, then the
+    persisted run row streams as ``data-phases`` / ``data-tool`` /
+    ``data-evidence`` / ``data-run`` / ``data-status`` parts plus the
+    answer's text deltas.
+
+    The run id is not knowable before the run starts (the orchestrator
+    creates its own row), so the caller learns it from the final
+    ``data-run`` part — the same row ``GET /runs/{id}`` serves.
+    """
+    from ..agent.orchestrator import run_agent_goal
+    from .providers_router import validate_selection
+
+    _check_run_rate(request)
+    validate_selection(body.provider, body.model, assistant="admin")
+
+    def worker(on_progress, on_done) -> None:
+        try:
+            run = run_agent_goal(
+                body.goal,
+                created_by=_created_by(request),
+                granted=_granted(request),
+                provider=body.provider,
+                model=body.model,
+                user_api_key=body.api_key,
+                timeout_s=AGENT_TIMEOUT_S,
+                on_phase=lambda name, info: on_progress(phase_progress(name, info)),
+                on_tool_event=lambda event: on_progress(tool_progress(event)),
+            )
+        except ValueError:
+            # Same contract as the JSON route: an empty goal is a 400, but
+            # the stream has already opened — report it as the error frame.
+            on_done({"error": "invalid_goal"})
+            return
+        except Exception:
+            logger.exception("agent run stream failed")
+            on_done(None)
+            return
+        run["run_id"] = run.get("id")
+        on_done(run)
+
+    return StreamingResponse(
+        ui_stream(
+            stream_queued(worker, error_message="The agent run could not be completed.")
+        ),
+        media_type="text/event-stream",
+        headers=dict(UI_STREAM_HEADERS),
+    )
 
 
 @router.get("/runs", dependencies=[READ_DEP])

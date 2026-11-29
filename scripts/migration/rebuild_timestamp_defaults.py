@@ -40,7 +40,7 @@ import argparse
 import json
 import os
 import re
-import sqlite3
+from zolai.data import db
 import sys
 import time
 from pathlib import Path
@@ -75,7 +75,7 @@ STALE_DDL = re.compile(r"DEFAULT\s*(?:\(\s*)?datetime\s*\(\s*'now'\s*\)\s*\)?", 
 NORMALIZE_EXPR = SQL_DEFAULT
 
 
-def _is_fts_shadow(conn: sqlite3.Connection, table: str) -> bool:
+def _is_fts_shadow(conn: db.DBConnection, table: str) -> bool:
     """FTS5 shadow tables must never be rebuilt by hand."""
     suffixes = ("_data", "_idx", "_content", "_docsize", "_config")
     for suffix in suffixes:
@@ -87,7 +87,7 @@ def _is_fts_shadow(conn: sqlite3.Connection, table: str) -> bool:
     return False
 
 
-def tables_with_stale_defaults(conn: sqlite3.Connection) -> list[tuple[str, list[str]]]:
+def tables_with_stale_defaults(conn: db.DBConnection) -> list[tuple[str, list[str]]]:
     """Every ``(table, [column, ...])`` with a stale timestamp default."""
     out: list[tuple[str, list[str]]] = []
     for (name,) in conn.execute(
@@ -111,7 +111,7 @@ def _rewrite_create(name: str, ddl: str, new_name: str) -> str:
     return STALE_DDL.sub(lambda _m: NORMALIZE_EXPR, ddl)
 
 
-def _index_sql(conn: sqlite3.Connection, table: str) -> list[str]:
+def _index_sql(conn: db.DBConnection, table: str) -> list[str]:
     """Explicit ``CREATE INDEX`` text (skips SQLite autoindexes which have sql=NULL)."""
     return [
         sql
@@ -122,7 +122,7 @@ def _index_sql(conn: sqlite3.Connection, table: str) -> list[str]:
     ]
 
 
-def _trigger_sql(conn: sqlite3.Connection, table: str) -> list[str]:
+def _trigger_sql(conn: db.DBConnection, table: str) -> list[str]:
     """``CREATE TRIGGER`` text — dropped with the table, so it must be replayed."""
     return [
         sql
@@ -133,7 +133,7 @@ def _trigger_sql(conn: sqlite3.Connection, table: str) -> list[str]:
     ]
 
 
-def _is_fts_external_content(conn: sqlite3.Connection, table: str) -> bool:
+def _is_fts_external_content(conn: db.DBConnection, table: str) -> bool:
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND sql LIKE '%fts5%' AND sql LIKE ?",
         (f"%content={table}%",),
@@ -141,7 +141,7 @@ def _is_fts_external_content(conn: sqlite3.Connection, table: str) -> bool:
     return row is not None
 
 
-def _copy_columns(conn: sqlite3.Connection, table: str) -> list[str]:
+def _copy_columns(conn: db.DBConnection, table: str) -> list[str]:
     """Writable columns — generated columns cannot appear in an INSERT target."""
     out: list[str] = []
     for row in conn.execute(f'PRAGMA table_xinfo("{table}")'):
@@ -153,7 +153,7 @@ def _copy_columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return out
 
 
-def rebuild(conn: sqlite3.Connection, table: str, *, apply: bool) -> int:
+def rebuild(conn: db.DBConnection, table: str, *, apply: bool) -> int:
     """Rebuild one table; returns rows copied (0 in dry-run)."""
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
@@ -215,7 +215,7 @@ def rebuild(conn: sqlite3.Connection, table: str, *, apply: bool) -> int:
         # leaves the live schema where it started.
         try:
             conn.execute(f'DROP TABLE IF EXISTS "{new_table}"')
-        except sqlite3.Error:
+        except db.Error:
             pass
         raise
 
@@ -240,7 +240,7 @@ def main() -> int:
         print(f"no database at {args.db}", file=sys.stderr)
         return 2
 
-    conn = sqlite3.connect(str(args.db), isolation_level=None, timeout=60.0)
+    conn = db.connect(str(args.db), isolation_level=None, timeout=60.0)
     conn.execute("PRAGMA busy_timeout = 60000")
     conn.execute("PRAGMA foreign_keys = OFF")
     # The swap renames ``_<table>__rebuild`` to ``<table>``; in modern SQLite the
@@ -280,7 +280,7 @@ def main() -> int:
                         copied = rebuild(conn, table, apply=True)
                         conn.execute("COMMIT")
                         break
-                    except sqlite3.OperationalError as exc:
+                    except db.OperationalError as exc:
                         if conn.in_transaction:
                             conn.execute("ROLLBACK")
                         if "locked" not in str(exc).lower() or attempt == 6:

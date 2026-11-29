@@ -35,7 +35,7 @@ import argparse
 import ast
 import hashlib
 import json
-import sqlite3
+from zolai.data import db
 import sys
 from collections import Counter
 from pathlib import Path
@@ -92,22 +92,21 @@ def preflight(db_path: str | Path, *, min_bytes: int = MIN_TARGET_BYTES) -> Path
     return path
 
 
-def _connect(db_path: str | Path) -> sqlite3.Connection:
+def _connect(db_path: str | Path) -> db.DBConnection:
     # isolation_level=None → we own BEGIN IMMEDIATE / COMMIT / ROLLBACK.
-    conn = sqlite3.connect(str(db_path), timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
-    conn.row_factory = sqlite3.Row
+    conn = db.connect(str(db_path), timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
     conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     return conn
 
 
-def _count(conn: sqlite3.Connection, table: str) -> int:
+def _count(conn: db.DBConnection, table: str) -> int:
     return int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
 
 
 # ── parse validation ────────────────────────────────────────────────────────
 
 
-def load_book_codes(conn: sqlite3.Connection) -> set[str]:
+def load_book_codes(conn: db.DBConnection) -> set[str]:
     """The 66 Bible book codes, taken from the SoT table (never hardcoded)."""
     rows = conn.execute(
         "SELECT DISTINCT book FROM bible_verses"
@@ -121,7 +120,7 @@ def load_book_codes(conn: sqlite3.Connection) -> set[str]:
     return codes
 
 
-def scan_corrupt(conn: sqlite3.Connection) -> list[tuple[int, str, str]]:
+def scan_corrupt(conn: db.DBConnection) -> list[tuple[int, str, str]]:
     """Every row whose ``book`` looks like a Python dict string."""
     return [
         (int(row["id"]), str(row["word"]), str(row["book"]))
@@ -177,7 +176,7 @@ def parse_corrupt(
 # ── aggregation over bible_verses ───────────────────────────────────────────
 
 
-def _iter_verses(conn: sqlite3.Connection, book_codes: set[str]):
+def _iter_verses(conn: db.DBConnection, book_codes: set[str]):
     """Yield ``(ref, book, token_set, myanmar)`` once per distinct ref.
 
     Document-frequency semantics: the five ZO translation columns of one verse
@@ -208,7 +207,7 @@ def _iter_verses(conn: sqlite3.Connection, book_codes: set[str]):
 
 
 def _aggregate(
-    conn: sqlite3.Connection, book_codes: set[str]
+    conn: db.DBConnection, book_codes: set[str]
 ) -> tuple[dict[tuple[str, str], int], dict[tuple[str, str], str]]:
     """Per-(word, book) document frequency + first non-empty Myanmar gloss."""
     counts: dict[tuple[str, str], int] = {}
@@ -223,7 +222,7 @@ def _aggregate(
 
 
 def _cooccurrence(
-    conn: sqlite3.Connection,
+    conn: db.DBConnection,
     book_codes: set[str],
     counts: dict[tuple[str, str], int],
 ) -> dict[tuple[str, str], list[dict[str, Any]]]:
@@ -421,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     except CorruptParseError as exc:
         print(f"ROLLBACK: {exc}", file=sys.stderr)
         return 1
-    except (sqlite3.Error, OSError) as exc:
+    except (db.Error, OSError) as exc:
         print(f"ROLLBACK: {exc}", file=sys.stderr)
         return 1
 

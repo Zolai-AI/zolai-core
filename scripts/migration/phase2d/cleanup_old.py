@@ -10,7 +10,7 @@ Usage:
 Exit codes: 0 = OK, 1 = FAIL
 """
 import argparse
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 
@@ -26,7 +26,7 @@ EXCLUDED_FROM_DROP: set[str] = set()
 ROW_COUNT_WARNING_THRESHOLD = 1.1  # 10% more rows = suspicious
 
 
-def get_old_tables(cur: sqlite3.Cursor) -> list[tuple[str, int]]:
+def get_old_tables(cur: db.DBCursor) -> list[tuple[str, int]]:
     """Return list of (table_name, row_count) for all _old tables."""
     tables = cur.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%_old' ORDER BY name"
@@ -40,16 +40,16 @@ def get_old_tables(cur: sqlite3.Cursor) -> list[tuple[str, int]]:
     return result
 
 
-def get_replacement_count(cur: sqlite3.Cursor, old_name: str) -> int | None:
+def get_replacement_count(cur: db.DBCursor, old_name: str) -> int | None:
     """Get row count for the replacement table (without _old suffix)."""
     canonical = old_name.removesuffix("_old")
     try:
         return cur.execute(f"SELECT COUNT(*) FROM [{canonical}]").fetchone()[0]
-    except sqlite3.OperationalError:
+    except db.OperationalError:
         return None
 
 
-def drop_table(cur: sqlite3.Cursor, table: str) -> bool:
+def drop_table(cur: db.DBCursor, table: str) -> bool:
     """Drop a table. Returns True on success."""
     try:
         cur.execute(f"DROP TABLE [{table}]")
@@ -64,7 +64,7 @@ def main(db_path: Path, dry_run: bool, vacuum: bool) -> bool:
         print(f"ERROR: Database not found: {db_path}")
         return False
 
-    conn = sqlite3.connect(str(db_path))
+    conn = db.connect(str(db_path))
     cur = conn.cursor()
 
     print("=" * 72)

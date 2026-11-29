@@ -13,6 +13,8 @@ from typing import Any
 
 from sqlalchemy import text
 
+from ...data import db as _db
+
 from zolai.data.corpus_clean import clean_value
 from zolai.foundation.observation.pipeline import build_observations as build_observation
 from zolai.learning.discovery import build_morphology_hypotheses, build_pos_hypotheses
@@ -88,8 +90,7 @@ def _upsert_canonical_records(
 
     upserted = 0
     with engine.begin() as conn:
-        cols = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
-        col_names = {c[1] for c in cols}
+        col_names = _db.sa_table_columns(conn, table)
         writable = col_names - _METADATA_COLS
 
         for rec in records:

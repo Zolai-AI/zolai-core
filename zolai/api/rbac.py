@@ -171,6 +171,9 @@ PUBLIC_ROUTES: tuple[tuple[str | None, str], ...] = (
     ("POST", "/api/v1/auth/logout"),
     # Public assistant (P4) — anonymous chat stays open under enforce.
     ("POST", "/api/v1/assistant/chat"),
+    # The AI SDK streaming twin of the public chat (ui_stream) — same guard,
+    # same anonymous-safe rule path, framed as ``text/event-stream``.
+    ("POST", "/api/v1/assistant/chat/stream"),
     # Public assistant feedback (P4) — anonymous feedback stays open under enforce.
     ("POST", "/api/v1/assistant/feedback"),
     # MCP tool surface (stateless JSON-RPC). Public like the assistant: an
@@ -224,6 +227,8 @@ PUBLIC_ROUTES: tuple[tuple[str | None, str], ...] = (
     # declared in ADMIN_METHOD_ROUTES.
     ("GET", "/api/v1/learning/overview"),
     ("POST", "/api/v1/learning/run"),
+    # AI SDK streaming twin of /learning/run (ui_stream) — same public guard.
+    ("POST", "/api/v1/learning/run/stream"),
     # Learning *tools* reads (zolai/api/learning_tools_router.py). Same shape as
     # /learning/overview: a read, nothing written. The multi-verb prefixes live
     # in PUBLIC_PREFIXES just below; the mutating halves of those same prefixes
@@ -415,6 +420,7 @@ ADMIN_METHOD_ROUTES: tuple[tuple[str | None, str], ...] = (
 #: Paths under the public assistant that get the stricter anonymous chat bucket.
 PUBLIC_CHAT_PATHS: tuple[str, ...] = (
     "/api/v1/assistant/chat",
+    "/api/v1/assistant/chat/stream",
     # MCP ``tools/call`` runs a real DB query per message, so anonymous callers
     # get the strict 10/min bucket, not 120/min — on both MCP paths.
     "/api/v1/mcp",
@@ -422,6 +428,7 @@ PUBLIC_CHAT_PATHS: tuple[str, ...] = (
     # Learning runs are CPU/SQLite-heavy (pattern extraction, vocabulary
     # builds), so anonymous callers get the strict 10/min bucket, not 120/min.
     "/api/v1/learning/run",
+    "/api/v1/learning/run/stream",
 )
 
 

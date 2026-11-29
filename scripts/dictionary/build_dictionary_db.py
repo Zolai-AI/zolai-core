@@ -1,7 +1,7 @@
 import json
 import os
 import re
-import sqlite3
+from zolai.data import db
 
 # File paths
 JSONL_PATH = 'data/dictionary/processed/dict_canonical_v1.jsonl'
@@ -59,7 +59,7 @@ def migrate():
     if os.path.exists(DB_PATH):
         os.remove(DB_PATH)
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     setup_db(conn)
     c = conn.cursor()
 

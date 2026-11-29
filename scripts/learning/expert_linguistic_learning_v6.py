@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
+from zolai.data import db
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -19,9 +19,9 @@ def log_msg(msg: str) -> None:
     print(f"[{ts}] {msg}")
     sys.stdout.flush()
 
-def init_db() -> sqlite3.Connection:
+def init_db() -> db.DBConnection:
     """Initialize expert linguistic database"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS entries (
             id TEXT PRIMARY KEY,
@@ -241,7 +241,7 @@ def expert_validate(entry: dict, dict1: dict, dict2: dict, dict3: dict, cycle: i
 
     return consensus, validation
 
-def merge_and_validate(conn: sqlite3.Connection, dict1: dict, dict2: dict, dict3: dict, extracted: dict, cycle: int) -> int:
+def merge_and_validate(conn: db.DBConnection, dict1: dict, dict2: dict, dict3: dict, extracted: dict, cycle: int) -> int:
     """Merge extracted entries with expert validation"""
     cursor = conn.cursor()
     learned = 0

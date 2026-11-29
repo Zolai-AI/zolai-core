@@ -39,7 +39,7 @@ def main() -> int:
 
     # 1. load_ngram_tables with missing path returns empty dicts
     tables = load_ngram_tables("nonexistent/path/ngrams.jsonl")
-    check("missing path returns empty dicts", tables == {"unigrams": {}, "bigrams": {}})
+    check("missing path returns empty dicts", tables == {"unigrams": {}, "bigrams": {}, "trigrams": {}})
 
     # 2. load_ngram_tables with real file loads data
     real = load_ngram_tables(str(ROOT / "artifacts" / "kg" / "ngrams.jsonl"))

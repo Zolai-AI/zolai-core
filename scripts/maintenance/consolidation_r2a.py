@@ -31,7 +31,7 @@ import argparse
 import hashlib
 import json
 import os
-import sqlite3
+from zolai.data import db
 import sys
 import uuid
 from dataclasses import dataclass
@@ -119,7 +119,7 @@ class Paths:
 # ── D13 — translations_import.reference normalization (plan §2 step 1) ───────
 
 
-def item_d13(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
+def item_d13(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
     rep = ItemReport("d13", mode)
     exp = p.expected["d13"]
     if not table_exists(con, "translations_import"):
@@ -178,11 +178,11 @@ def item_d13(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
 # ── Archive — one archive DB, per-table count equality, sha256 manifest ─────
 
 
-def _archive_tables(con: sqlite3.Connection, p: Paths) -> dict[str, dict]:
+def _archive_tables(con: db.DBConnection, p: Paths) -> dict[str, dict]:
     return json.loads(p.manifest.read_text()) if p.manifest.exists() else {}
 
 
-def item_archive(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
+def item_archive(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
     rep = ItemReport("archive", mode)
     present = [t for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
     targets = [t for t in IMPORT_TABLES if t in present]
@@ -204,7 +204,7 @@ def item_archive(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
     man = _archive_tables(con, p)
     p.ensure_dirs()
     fresh: list[str] = []
-    arc_ro = sqlite3.connect(str(p.archive_db))
+    arc_ro = db.connect(str(p.archive_db))
     try:
         for t in targets:
             n = counts[t]
@@ -256,7 +256,7 @@ def item_archive(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
 # ── Split — translations en→my → translations_news (plan §2 step 3) ─────────
 
 
-def item_split(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
+def item_split(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
     rep = ItemReport("split", mode)
     exp = p.expected["split"]
     canon = count(con, "translations")
@@ -315,7 +315,7 @@ def item_split(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
 PROTECTED_SQL = "source_file IS NULL AND language='zolai'"
 
 
-def item_articles(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
+def item_articles(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
     rep = ItemReport("articles", mode)
     exp = p.expected["articles"]
     total = count(con, "articles")
@@ -412,7 +412,7 @@ def item_articles(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
 # ── Collapse — exact-pair, full-row-identity gate (plan §2 step 5) ──────────
 
 
-def _collapse_table(con: sqlite3.Connection, table: str, key_cols: list[str], rep: ItemReport) -> tuple[int, int]:
+def _collapse_table(con: db.DBConnection, table: str, key_cols: list[str], rep: ItemReport) -> tuple[int, int]:
     """Collapse exact dup groups (keep MIN(id)); returns (removed, skipped_groups)."""
     cols = data_columns(con, table)
     ident = ", ".join(cols)
@@ -439,7 +439,7 @@ def _collapse_table(con: sqlite3.Connection, table: str, key_cols: list[str], re
     return removed, skipped
 
 
-def item_collapse(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
+def item_collapse(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
     rep = ItemReport("collapse", mode)
     exp = p.expected["collapse"]
     wa = count(con, "word_alignments")
@@ -495,7 +495,7 @@ def item_collapse(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
 # ── Drop imports — archive-validated (plan §2 step 6) ───────────────────────
 
 
-def item_drop_imports(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
+def item_drop_imports(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
     rep = ItemReport("drop_imports", mode)
     present = [t for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
     targets = [t for t in IMPORT_TABLES if t in present]
@@ -546,7 +546,7 @@ def item_drop_imports(con: sqlite3.Connection, mode: str, p: Paths) -> ItemRepor
 # ── import_log rebuild (plan §2 step 7) ────────────────────────────────────
 
 
-def item_import_log(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
+def item_import_log(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
     rep = ItemReport("import_log", mode)
     exp = p.expected["import_log"]
     total = count(con, "import_log")
@@ -676,7 +676,7 @@ def item_import_log(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
     return rep
 
 
-def _census_scope(con: sqlite3.Connection) -> list[tuple[str, int]]:
+def _census_scope(con: db.DBConnection) -> list[tuple[str, int]]:
     logged = {r[0] for r in con.execute("SELECT DISTINCT table_name FROM import_log WHERE status='completed'")}
     out: list[tuple[str, int]] = []
     for (t,) in con.execute(
@@ -694,7 +694,7 @@ def _census_scope(con: sqlite3.Connection) -> list[tuple[str, int]]:
 # ── Phase-2 empty drops + index reclaim + final counts ─────────────────────
 
 
-def item_phase2_drops(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
+def item_phase2_drops(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
     rep = ItemReport("phase2_drops", mode)
     present = [t for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
     targets = [t for t in PHASE2_EMPTY_DROPS if t in present]
@@ -727,7 +727,7 @@ def item_phase2_drops(con: sqlite3.Connection, mode: str, p: Paths) -> ItemRepor
     return rep
 
 
-def item_indexes(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
+def item_indexes(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
     rep = ItemReport("indexes", mode)
     present = {n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
     drops = [n for n in INDEX_DROP_SET if n in present]
@@ -765,7 +765,7 @@ def item_indexes(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
     return rep
 
 
-def item_final_counts(con: sqlite3.Connection, mode: str, p: Paths) -> ItemReport:
+def item_final_counts(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
     rep = ItemReport("final_counts", mode)
     tables = [
         r[0]
@@ -834,7 +834,7 @@ def run(db: Path, mode: str, items: list[str], p: Paths) -> int:
             except R2AStop as e:
                 print(f"[gate] {e}", file=sys.stderr)
                 return 2
-        con = connect_rw(db)
+        con = connect_rw(core)
         try:
             for name in ordered:
                 try:
@@ -865,28 +865,28 @@ def run(db: Path, mode: str, items: list[str], p: Paths) -> int:
 
 def cmd_vacuum(p: Paths) -> int:
     """VACUUM LAST (plan §2 step 11): VACUUM INTO + integrity_check + atomic swap."""
-    db = p.db
+    core = p.db
     if p.use_gates:
         try:
-            fuser_clean(db)
+            fuser_clean(core)
         except R2AStop as e:
             print(f"[gate] {e}", file=sys.stderr)
             return 2
-    tmp = db.with_suffix(".vacuum-tmp")
+    tmp = core.with_suffix(".vacuum-tmp")
     if tmp.exists():
         tmp.unlink()
     # flush WAL into the main file so the pre-vacuum backup is self-contained
-    con = connect_rw(db)
+    con = connect_rw(core)
     try:
         con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     finally:
         con.close()
-    con = sqlite3.connect(str(db))
+    con = db.connect(str(core))
     try:
         con.execute("VACUUM INTO ?", (str(tmp),))
     finally:
         con.close()
-    chk = sqlite3.connect(str(tmp)).execute("PRAGMA integrity_check").fetchone()[0]
+    chk = db.connect(str(tmp)).execute("PRAGMA integrity_check").fetchone()[0]
     if chk != "ok":
         tmp.unlink(missing_ok=True)
         print(f"integrity_check failed: {chk} — abort, original untouched", file=sys.stderr)
@@ -894,13 +894,13 @@ def cmd_vacuum(p: Paths) -> int:
     stamp = now_iso().replace(":", "").replace("-", "").replace("+0000", "Z")
     backup = p.backup_dir / f"zolai.db.pre-vacuum-{stamp}"
     p.backup_dir.mkdir(parents=True, exist_ok=True)
-    os.replace(db, backup)
-    for side in (f"{db}-wal", f"{db}-shm"):
+    os.replace(core, backup)
+    for side in (f"{core}-wal", f"{core}-shm"):
         sidep = Path(side)
         if sidep.exists():
             os.replace(sidep, backup.parent / (backup.name + sidep.suffix[-4:]))
-    os.replace(tmp, db)
-    rw = sqlite3.connect(str(db))
+    os.replace(tmp, core)
+    rw = db.connect(str(core))
     try:
         rw.execute("PRAGMA journal_mode=WAL")
         chk2 = rw.execute("PRAGMA integrity_check").fetchone()[0]
@@ -909,7 +909,7 @@ def cmd_vacuum(p: Paths) -> int:
     if chk2 != "ok":
         print(f"post-swap integrity_check failed: {chk2} — restore from {backup}", file=sys.stderr)
         return 1
-    freelist = sqlite3.connect(str(db)).execute("PRAGMA freelist_count").fetchone()[0]
+    freelist = db.connect(str(core)).execute("PRAGMA freelist_count").fetchone()[0]
     print(f"VACUUM OK: swapped; pre-vacuum file at {backup}; freelist={freelist} pp")
     return 0
 

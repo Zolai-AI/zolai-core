@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import text
+
+from ...data import db as _db
 from sqlalchemy.engine import Engine
 
 log = logging.getLogger(__name__)
@@ -88,8 +90,7 @@ def _fetch_canonical_hashes(engine: Engine, table: str, pk_col: str) -> dict[str
     """Fetch existing PK → content_hash mapping from canonical table."""
     with engine.connect() as conn:
         # Check if content_hash column exists
-        cols = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
-        col_names = {c[1] for c in cols}
+        col_names = _db.sa_table_columns(conn, table)
 
         if "content_hash" not in col_names:
             log.warning("Table %s has no content_hash column; treating all as NEW", table)

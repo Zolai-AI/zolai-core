@@ -40,6 +40,8 @@ from html import unescape
 from typing import Any, Iterator, Sequence
 
 from sqlalchemy import bindparam, text
+
+from ..data import db as _db
 from sqlalchemy.engine import Engine
 
 from zolai.learning.bible_pattern_learner import classify_clause, extract_structure
@@ -570,14 +572,7 @@ def _iter_documents(
 
 
 def _has_table(engine: Engine, table: str) -> bool:
-    with engine.connect() as conn:
-        return (
-            conn.execute(
-                text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:t"),
-                {"t": table},
-            ).first()
-            is not None
-        )
+    return _db.sa_table_exists(engine, table)
 
 
 def iter_documents(
@@ -1050,21 +1045,14 @@ def ensure_tables(engine: Engine) -> dict[str, list[str]]:
     created: list[str] = []
     skipped: list[str] = []
     with engine.begin() as conn:
-        exists = conn.execute(
-            text(
-                "SELECT 1 FROM sqlite_master WHERE type='table' "
-                "AND name='corpus_learning_layers'"
-            )
-        ).first()
+        exists = _db.sa_table_exists(conn, "corpus_learning_layers")
         conn.execute(text(CORPUS_LEARNING_LAYERS_DDL))
         (skipped if exists else created).append("corpus_learning_layers")
         for ddl in CORPUS_LEARNING_LAYER_INDEXES:
             conn.execute(text(ddl))
         # A throwaway ``init_db()`` schema predates the ``book`` sentinel column
         # (the live corpus got it from a migration); opener cleanup needs it.
-        columns = {
-            row[1] for row in conn.execute(text("PRAGMA table_info(grammar_patterns)"))
-        }
+        columns = _db.sa_table_columns(conn, "grammar_patterns")
         if "book" not in columns:
             conn.execute(
                 text(

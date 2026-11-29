@@ -12,7 +12,7 @@ Usage:
 Exit codes: 0 = PASS, 1 = FAIL
 """
 import argparse
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 
@@ -76,7 +76,7 @@ EXPECTED_MIN_ROWS = {
 }
 
 
-def get_all_tables(cur: sqlite3.Cursor) -> set[str]:
+def get_all_tables(cur: db.DBCursor) -> set[str]:
     return {row[0] for row in cur.execute(
         "SELECT name FROM sqlite_master WHERE type='table'"
     ).fetchall()}
@@ -87,7 +87,7 @@ def main(db_path: Path) -> bool:
         print(f"ERROR: Database not found: {db_path}")
         return False
 
-    conn = sqlite3.connect(str(db_path))
+    conn = db.connect(str(db_path))
     cur = conn.cursor()
 
     print("=" * 72)

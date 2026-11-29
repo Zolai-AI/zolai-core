@@ -1,11 +1,12 @@
 import json
+from pathlib import Path
 
 def process_entry(entry):
     # Fix POS labels
     pos_map = {'n': 'Noun', 'v': 'Verb', 'a': 'Adjective', 'adv': 'Adverb'}
     raw_pos = entry.get('pos', '').lower()
     entry['pos'] = pos_map.get(raw_pos, raw_pos.capitalize())
-    
+
     # Ensure standard categories
     if entry.get('category') == 'wordlist':
         # Simple heuristic to improve category
@@ -17,7 +18,7 @@ def process_entry(entry):
     # Better example generation
     zolai = entry.get('zolai', '')
     english = entry.get('english', '')
-    
+
     if entry['pos'] == 'Noun':
         entry['example_zo'] = f"Ka {zolai} a lian hi."
         entry['example_en'] = f"My {english} is big."

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-import sqlite3
+from .. data import db
 from typing import Any
 
 from ..config import config
@@ -83,8 +83,7 @@ class ZolaiNER:
 
         db_path = self._db_path or str(config.paths.db)
         try:
-            conn = sqlite3.connect(db_path)
-            conn.row_factory = sqlite3.Row
+            conn = db.connect(db_path)
             # Load dictionary headwords
             for row in conn.execute("SELECT zolai, pos FROM dictionary LIMIT 50000"):
                 self._dict_cache[row["zolai"].lower()] = {"pos": row["pos"]}

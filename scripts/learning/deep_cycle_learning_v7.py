@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
+from zolai.data import db
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -20,8 +20,8 @@ def log_msg(msg: str) -> None:
     print(f"[{ts}] {msg}")
     sys.stdout.flush()
 
-def init_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+def init_db() -> db.DBConnection:
+    conn = db.connect(DB_PATH)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS entries (
             id TEXT PRIMARY KEY,
@@ -173,7 +173,7 @@ def expert_score(key: str, dicts: list[dict]) -> float:
     else:
         return 0.60
 
-def merge_cycle(conn: sqlite3.Connection, dicts: list[dict], extracted: dict, cycle: int) -> tuple[int, int]:
+def merge_cycle(conn: db.DBConnection, dicts: list[dict], extracted: dict, cycle: int) -> tuple[int, int]:
     """Merge with expert scoring. Returns (learned, improved)"""
     cursor = conn.cursor()
     learned = 0
@@ -211,7 +211,7 @@ def merge_cycle(conn: sqlite3.Connection, dicts: list[dict], extracted: dict, cy
     conn.commit()
     return learned, improved
 
-def get_stats(conn: sqlite3.Connection) -> dict:
+def get_stats(conn: db.DBConnection) -> dict:
     """Get current stats"""
     cursor = conn.cursor()
     cursor.execute("SELECT COUNT(*) FROM entries")
@@ -224,7 +224,7 @@ def get_stats(conn: sqlite3.Connection) -> dict:
     med_conf = cursor.fetchone()[0]
     return {"total": total, "avg": avg_conf, "high": high_conf, "med": med_conf}
 
-def export_results(conn: sqlite3.Connection) -> None:
+def export_results(conn: db.DBConnection) -> None:
     """Export to JSONL"""
     cursor = conn.cursor()
 

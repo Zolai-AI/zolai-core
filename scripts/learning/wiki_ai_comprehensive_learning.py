@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import sqlite3
+from zolai.data import db
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,9 +23,9 @@ class ProjectLearning:
     improvement_area: str | None = None
 
 
-def _init_db() -> sqlite3.Connection:
+def _init_db() -> db.DBConnection:
     """Initialize comprehensive learning database."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS project_learnings (

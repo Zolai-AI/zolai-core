@@ -109,8 +109,7 @@ def create_desktop_app() -> FastAPI:
     @app.get("/api/status")
     def api_status():
         """Detailed status for the Tauri frontend."""
-        import sqlite3
-
+        from ..data import db
         from ..config import config
 
         db_path = config.paths.zolai_db
@@ -120,11 +119,8 @@ def create_desktop_app() -> FastAPI:
         table_count = 0
         if db_exists:
             try:
-                conn = sqlite3.connect(str(db_path))
-                cur = conn.execute(
-                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-                )
-                table_count = cur.fetchone()[0]
+                conn = db.connect(db_path)
+                table_count = len(db.table_names(conn))
                 conn.close()
             except Exception:
                 pass

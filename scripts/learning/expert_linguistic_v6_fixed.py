@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
+from zolai.data import db
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -17,8 +17,8 @@ def log_msg(msg: str) -> None:
     print(f"[{ts}] {msg}")
     sys.stdout.flush()
 
-def init_db() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+def init_db() -> db.DBConnection:
+    conn = db.connect(DB_PATH)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS entries (
             id TEXT PRIMARY KEY,
@@ -239,7 +239,7 @@ def expert_validate(entry: dict, dicts: list[dict]) -> float:
     else:
         return 0.60
 
-def merge_entries(conn: sqlite3.Connection, dicts: list[dict], extracted: dict, cycle: int) -> int:
+def merge_entries(conn: db.DBConnection, dicts: list[dict], extracted: dict, cycle: int) -> int:
     """Merge with expert validation"""
     cursor = conn.cursor()
     learned = 0

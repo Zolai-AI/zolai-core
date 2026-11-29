@@ -3,7 +3,7 @@
 
 Checks row counts, key uniqueness, NULL keys, and content hash integrity.
 """
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 
@@ -130,7 +130,7 @@ def main():
         print(f"❌ Database not found: {DB}")
         sys.exit(1)
 
-    conn = sqlite3.connect(str(DB))
+    conn = db.connect(str(DB))
     cur = conn.cursor()
 
     print("Phase 2A Validation")

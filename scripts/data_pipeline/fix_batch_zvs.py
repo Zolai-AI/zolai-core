@@ -1,11 +1,12 @@
 import json
+from pathlib import Path
 
 def fix_entry(entry):
     # Basic Zolai Standard corrections: joined compounds, phonetic/orthographic rules
     zolai = entry.get('zolai', '').replace(' ', '')
     # Example conversion placeholders
     entry['zolai'] = zolai
-    
+
     # Placeholder example generation based on POS
     if entry.get('pos') == 'v':
         entry['example_zo'] = f"Ka {zolai} hi."
@@ -16,7 +17,7 @@ def fix_entry(entry):
     else:
         entry['example_zo'] = f"{zolai} hi."
         entry['example_en'] = f"It is {entry.get('english', '').split('/')[0].strip()}."
-        
+
     entry['category'] = 'standardized'
     return entry
 

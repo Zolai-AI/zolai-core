@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sqlite3
+from zolai.data import db
 import sys
 import time
 import urllib.request
@@ -40,7 +40,7 @@ def load_dict_jsonl() -> dict[str, dict]:
 
 
 def load_db_headwords() -> set[str]:
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     cur = conn.cursor()
     cur.execute("SELECT LOWER(headword) FROM entries WHERE headword != ''")
     result = {r[0].strip() for r in cur.fetchall()}
@@ -137,7 +137,7 @@ def gemini_lookup(words: list[str], api_key: str) -> list[dict]:
 
 # ── DB insert ─────────────────────────────────────────────────────────────────
 
-def insert_to_db(entries: list[dict], conn: sqlite3.Connection) -> int:
+def insert_to_db(entries: list[dict], conn: db.DBConnection) -> int:
     cur = conn.cursor()
     inserted = 0
     for e in entries:
@@ -201,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{len(verses)} verses")
 
     api_key = _load_api_key()
-    conn = sqlite3.connect(DB_PATH) if not args.dry_run else None
+    conn = db.connect(DB_PATH) if not args.dry_run else None
     OUT_VOCAB.mkdir(parents=True, exist_ok=True)
 
     total_new = 0

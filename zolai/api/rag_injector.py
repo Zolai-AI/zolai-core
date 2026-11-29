@@ -7,7 +7,7 @@ and formats results as a structured context block truncated to max_tokens.
 
 import logging
 import re
-import sqlite3
+from .. data import db
 
 logger = logging.getLogger(__name__)
 
@@ -80,8 +80,7 @@ class RAGInjector:
             return ""
 
         try:
-            conn = sqlite3.connect(self.db_path)
-            conn.row_factory = sqlite3.Row
+            conn = db.connect(self.db_path)
             results: list[str] = []
 
             # 1. Dictionary lookup (highest priority)

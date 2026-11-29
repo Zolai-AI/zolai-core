@@ -1,6 +1,6 @@
 import json
 import re
-import sqlite3
+from zolai.data import db
 from pathlib import Path
 
 """
@@ -22,7 +22,7 @@ def build_master():
     # data.sqlite
     db_sqlite = Path("data/data.sqlite")
     if db_sqlite.exists():
-        conn = sqlite3.connect(db_sqlite)
+        conn = db.connect(db_sqlite)
         cursor = conn.cursor()
         tables = ["e2z.dict.tkd", "e2z.dict.mcpg", "e2z.dict.dlh", "e2z.dict.common"]
         for table in tables:
@@ -44,7 +44,7 @@ def build_master():
     # ZomiDictionary.db
     db_zomi = Path("data/ZomiDictionary.db")
     if db_zomi.exists():
-        conn = sqlite3.connect(db_zomi)
+        conn = db.connect(db_zomi)
         cursor = conn.cursor()
         cursor.execute("SELECT English, Tedim FROM TedimEnglish")
         for hw, raw_zo in cursor.fetchall():

@@ -30,8 +30,12 @@ BIGRAMS = {
     ("le", "b"): 80,
     ("la", "x"): 60,
 }
-TABLES = {"unigrams": UNIGRAMS, "bigrams": BIGRAMS}
-_EMPTY_TABLES = {"unigrams": {}, "bigrams": {}}
+TRIGRAMS = {
+    ("khi", "a", "x"): 35,
+    ("khi", "a", "y"): 15,
+}
+TABLES = {"unigrams": UNIGRAMS, "bigrams": BIGRAMS, "trigrams": TRIGRAMS}
+_EMPTY_TABLES = {"unigrams": {}, "bigrams": {}, "trigrams": {}}
 
 
 def _client_with_tables(tables: dict):
@@ -54,6 +58,7 @@ class TestHealth:
         assert data["status"] == "ok"
         assert data["unigram_count"] == len(UNIGRAMS)
         assert data["bigram_count"] == len(BIGRAMS)
+        assert data["trigram_count"] == len(TRIGRAMS)
 
     def test_no_tables(self):
         with patch("zolai.api.prediction_api.load_ngram_tables", return_value=_EMPTY_TABLES):
@@ -64,6 +69,7 @@ class TestHealth:
         assert data["status"] == "no_tables"
         assert data["unigram_count"] == 0
         assert data["bigram_count"] == 0
+        assert data["trigram_count"] == 0
 
 
 # --- /next ────────────────────────────────────────────────────

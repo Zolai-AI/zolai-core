@@ -37,7 +37,7 @@ import os
 import re
 import shlex
 import shutil
-import sqlite3
+import sqlite3  # NOTE: keeps the raw sqlite3 driver on purpose: this report probes driver capabilities (sqlite_version_info) of the file store it audits.
 import subprocess
 import sys
 import time

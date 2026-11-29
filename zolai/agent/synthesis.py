@@ -32,6 +32,8 @@ def make_chat_fn(
     timeout_s: float | None = None,
     user_api_key: str | None = None,
     user_provider: str | None = None,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
 ) -> tuple[ChatFn, dict[str, Any]]:
     """Resolve the assistant's provider once and bind a chat closure.
 
@@ -54,6 +56,10 @@ def make_chat_fn(
         user_provider: Optional per-request provider override for user-provided
             keys (OpenAI, OpenRouter, Gemini, custom). If provided, a temporary
             row is constructed for this request using the user's key.
+        temperature: Optional per-request sampling temperature, forwarded to
+            the provider wire only when set (playground-style tuning).
+        max_tokens: Optional per-request completion budget, forwarded to the
+            provider wire only when set.
 
     Returns:
         ``(chat_fn, meta)`` where ``meta`` carries ``catalog_id``/``model``/
@@ -80,7 +86,8 @@ def make_chat_fn(
         tools: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         result = adapter_mod.chat(
-            row, model_id, messages, tools=tools, timeout_s=timeout_s, user_api_key=user_api_key
+            row, model_id, messages, tools=tools, timeout_s=timeout_s, user_api_key=user_api_key,
+            temperature=temperature, max_tokens=max_tokens,
         )
         return {
             "text": result.get("text") or "",

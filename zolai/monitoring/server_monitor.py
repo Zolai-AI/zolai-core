@@ -244,8 +244,8 @@ class AutoFixer:
     async def _fix_database(self, issue: Issue) -> bool:
         """Fix database issues."""
         try:
-            # Try to checkpoint WAL
-            if self.engine:
+            # Try to checkpoint WAL (sqlite-only tuning)
+            if self.engine and self.engine.dialect.name == "sqlite":
                 from sqlalchemy import text
                 with self.engine.connect() as conn:
                     conn.execute(text("PRAGMA wal_checkpoint(FULL)"))
@@ -313,7 +313,8 @@ class AutoFixer:
     async def _fix_database(self, issue: Issue) -> bool:
         """Fix database integrity issues."""
         try:
-            if self.engine:
+            if self.engine and self.engine.dialect.name == "sqlite":
+                # sqlite-only: PRAGMA integrity_check / WAL checkpoint.
                 from sqlalchemy import text
                 with self.engine.connect() as conn:
                     conn.execute(text("PRAGMA integrity_check"))

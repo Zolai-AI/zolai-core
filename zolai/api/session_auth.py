@@ -47,7 +47,6 @@ from typing import Any
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from ..shared.clock import now as _clock_now
@@ -343,6 +342,20 @@ def _get_manager() -> Any:
     return get_manager()
 
 
+def _accounts_repo() -> Any:
+    """users/sessions/role_requests SQL lives in the repository layer; the
+    repository is resolved per call so manager swaps keep working."""
+    from ..data.repositories import get_repository
+
+    return get_repository("user_accounts", engine=_get_manager().engine)
+
+
+def _audit_repo() -> Any:
+    from ..data.repositories import get_repository
+
+    return get_repository("audit_trail", engine=_get_manager().engine)
+
+
 def ensure_user_session_tables() -> dict[str, Any]:
     """Idempotently create ``users`` + ``sessions`` (used by the CLI first)."""
     from ..data.migrations import create_user_session_tables
@@ -472,11 +485,7 @@ def _touch_last_used(session_id: Any) -> None:
             return
         _LAST_USED[int(session_id)] = now
     try:
-        with _get_manager().engine.begin() as conn:
-            conn.execute(
-                text("UPDATE sessions SET last_used_at = :stamp WHERE id = :id"),
-                {"stamp": _clock_stamp(), "id": int(session_id)},
-            )
+        _accounts_repo().touch_session_used(int(session_id), _clock_stamp())
     except Exception:
         logger.debug("sessions.last_used_at update skipped for session %s", session_id)
 
@@ -502,23 +511,15 @@ def record_audit(
     audit row.
     """
     try:
-        with _get_manager().engine.begin() as conn:
-            conn.execute(
-                text(
-                    "INSERT INTO data_audit_log "
-                    "(table_name, row_id, field, old_value, new_value, changed_at, reason) "
-                    "VALUES (:table, :row_id, :field, :old_value, :new_value, :changed_at, :reason)"
-                ),
-                {
-                    "table": table,
-                    "row_id": int(row_id),
-                    "field": field,
-                    "old_value": old_value,
-                    "new_value": new_value,
-                    "changed_at": _clock_stamp(),
-                    "reason": reason,
-                },
-            )
+        _audit_repo().append(
+            table_name=table,
+            row_id=int(row_id),
+            field=field,
+            old_value=old_value,
+            new_value=new_value,
+            changed_at=_clock_stamp(),
+            reason=reason,
+        )
     except Exception:
         # Never break the operation on an audit hiccup — but make it loud.
         logger.exception("data_audit_log write failed for %s row %s", table, row_id)
@@ -529,13 +530,8 @@ def record_audit(
 # ---------------------------------------------------------------------------
 
 
-_USER_COLUMNS = (
-    "id, username, password_hash, display_name, role, enabled, created_at, updated_at, last_login"
-)
-
-
 def _row_to_user(row: Any) -> dict[str, Any]:
-    user = dict(row._mapping)
+    user = dict(row) if isinstance(row, dict) else dict(row._mapping)
     user["enabled"] = int(user.get("enabled") or 0)
     return user
 
@@ -562,14 +558,11 @@ def create_user(
     if role_value not in VALID_ROLES:
         raise ValueError(f"unknown role {role!r}; expected one of {sorted(VALID_ROLES)}")
 
-    mgr = _get_manager()
+    repo = _accounts_repo()
     try:
-        with mgr.engine.begin() as conn:
-            conn.execute(
-                text(
-                    "INSERT INTO users (username, password_hash, display_name, role) "
-                    "VALUES (:username, :password_hash, :display_name, :role)"
-                ),
+        with _get_manager().engine.begin() as conn:
+            repo.insert_user(
+                conn,
                 {
                     "username": name,
                     "password_hash": digest,
@@ -577,10 +570,7 @@ def create_user(
                     "role": role_value,
                 },
             )
-            row = conn.execute(
-                text(f"SELECT {_USER_COLUMNS} FROM users WHERE username = :username"),
-                {"username": name},
-            ).first()
+            row = repo.select_user_by_name(conn, name)
     except Exception as exc:
         if "UNIQUE" in str(exc).upper():
             raise ValueError(f"username '{name}' already exists") from exc
@@ -604,19 +594,13 @@ def create_user(
 def get_user(username: str) -> dict[str, Any] | None:
     """Fetch one user by username (case-insensitive) or ``None``."""
     name = normalize_username(username)
-    with _get_manager().engine.connect() as conn:
-        row = conn.execute(
-            text(f"SELECT {_USER_COLUMNS} FROM users WHERE username = :username"),
-            {"username": name},
-        ).first()
+    row = _accounts_repo().get_user(name)
     return _row_to_user(row) if row is not None else None
 
 
 def list_users() -> list[dict[str, Any]]:
     """All user records ordered by id (hashes included — see :func:`sanitize_user`)."""
-    with _get_manager().engine.connect() as conn:
-        rows = conn.execute(text(f"SELECT {_USER_COLUMNS} FROM users ORDER BY id")).fetchall()
-    return [_row_to_user(row) for row in rows]
+    return [_row_to_user(row) for row in _accounts_repo().list_users()]
 
 
 def sanitize_user(user: dict[str, Any]) -> dict[str, Any]:
@@ -641,12 +625,7 @@ def _enabled_superadmin_count(conn: Any) -> int:
     Runs inside the caller's transaction, so the last-superadmin check and the
     ``UPDATE`` cannot be separated by a concurrent write.
     """
-    return int(
-        conn.execute(
-            text("SELECT COUNT(*) FROM users WHERE role = :role AND enabled = 1"),
-            {"role": ROLE_SUPERADMIN},
-        ).scalar_one()
-    )
+    return _accounts_repo().enabled_superadmin_count(conn)
 
 
 class RoleGuardRejected(ValueError):
@@ -785,18 +764,10 @@ def set_user_enabled(
                     "last_superadmin",
                     "this is the only enabled superadmin; promote another before disabling it",
                 )
-        conn.execute(
-            text("UPDATE users SET enabled = :enabled, updated_at = :stamp WHERE id = :id"),
-            {"enabled": flag, "stamp": _clock_stamp(), "id": target_id},
-        )
+        repo = _accounts_repo()
+        repo.set_enabled(conn, target_id, flag, _clock_stamp())
         if not enabled:
-            conn.execute(
-                text(
-                    "UPDATE sessions SET revoked_at = :stamp "
-                    "WHERE user_id = :id AND revoked_at IS NULL"
-                ),
-                {"stamp": revoked_at, "id": target_id},
-            )
+            repo.revoke_sessions_for_user(conn, target_id, revoked_at)
     invalidate_session_cache()
     detail = f"user {name} {'enabled' if enabled else 'disabled'} by {actor_name} ({caller})"
     if not enabled:
@@ -891,10 +862,7 @@ def set_user_role(
                 "last_superadmin",
                 "this is the only enabled superadmin; promote another before demoting it",
             )
-        conn.execute(
-            text("UPDATE users SET role = :role, updated_at = :stamp WHERE id = :id"),
-            {"role": role_value, "stamp": stamp_str, "id": target_id},
-        )
+        _accounts_repo().set_role(conn, target_id, role_value, stamp_str)
     # Role is embedded in cached session records — drop the whole cache so a
     # demotion takes effect on the next request instead of at TTL expiry.
     reset_session_cache()
@@ -929,19 +897,9 @@ def change_password(username: str, password: str, *, actor: str = "cli") -> dict
     digest = hash_password(password)
     revoked_at = _clock_stamp()
     with _get_manager().engine.begin() as conn:
-        conn.execute(
-            text(
-                "UPDATE users SET password_hash = :digest, updated_at = :stamp WHERE id = :id"
-            ),
-            {"digest": digest, "stamp": revoked_at, "id": int(user["id"])},
-        )
-        conn.execute(
-            text(
-                "UPDATE sessions SET revoked_at = :stamp "
-                "WHERE user_id = :id AND revoked_at IS NULL"
-            ),
-            {"stamp": revoked_at, "id": int(user["id"])},
-        )
+        repo = _accounts_repo()
+        repo.set_password(conn, int(user["id"]), digest, revoked_at)
+        repo.revoke_sessions_for_user(conn, int(user["id"]), revoked_at)
     invalidate_session_cache()
     record_audit(
         table="users",
@@ -965,14 +923,9 @@ def revoke_user_sessions(username: str, *, actor: str = "cli") -> dict[str, Any]
         raise LookupError(f"user '{name}' not found")
     revoked_at = _clock_stamp()
     with _get_manager().engine.begin() as conn:
-        result = conn.execute(
-            text(
-                "UPDATE sessions SET revoked_at = :stamp "
-                "WHERE user_id = :id AND revoked_at IS NULL"
-            ),
-            {"stamp": revoked_at, "id": int(user["id"])},
+        revoked = _accounts_repo().count_revoked_user_sessions(
+            conn, int(user["id"]), revoked_at
         )
-        revoked = int(result.rowcount or 0)
     invalidate_session_cache()
     record_audit(
         table="users",
@@ -991,15 +944,7 @@ def list_user_sessions(username: str) -> list[dict[str, Any]]:
     user = get_user(name)
     if user is None:
         raise LookupError(f"user '{name}' not found")
-    with _get_manager().engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT id, created_at, expires_at, revoked_at, last_used_at, created_by_ip "
-                "FROM sessions WHERE user_id = :id ORDER BY id"
-            ),
-            {"id": int(user["id"])},
-        ).fetchall()
-    return [dict(row._mapping) for row in rows]
+    return _accounts_repo().list_user_sessions(int(user["id"]))
 
 
 # ---------------------------------------------------------------------------
@@ -1018,12 +963,6 @@ REQUESTABLE_ROLES: tuple[str, ...] = (ROLE_ADMIN, ROLE_SUPERADMIN)
 
 #: The ``role_requests.status`` domain (mirrors the table's CHECK constraint).
 ROLE_REQUEST_STATUSES: frozenset[str] = frozenset({"pending", "approved", "rejected"})
-
-_ROLE_REQUEST_COLUMNS = (
-    "id, user_id, username, requested_role, reason, status, "
-    "created_at, decided_by, decided_at, note"
-)
-
 
 @dataclass(slots=True)
 class DuplicateRoleRequest(Exception):
@@ -1076,16 +1015,7 @@ def create_role_request(
         "created_at": _clock_stamp(),
     }
     try:
-        with _get_manager().engine.begin() as conn:
-            result = conn.execute(
-                text(
-                    "INSERT INTO role_requests "
-                    "(user_id, username, requested_role, reason, status, created_at) "
-                    "VALUES (:user_id, :username, :requested_role, :reason, 'pending', :created_at)"
-                ),
-                row,
-            )
-            new_id = int(result.lastrowid or 0)
+        new_id = _accounts_repo().insert_role_request(row)
     except IntegrityError as exc:
         # The only constraint this INSERT can trip is ux_role_requests_pending.
         logger.info("role request refused as duplicate: user=%s role=%s", name, role_value)
@@ -1095,12 +1025,7 @@ def create_role_request(
 
 def get_role_request(request_id: int) -> dict[str, Any] | None:
     """One request by id, or ``None``."""
-    with _get_manager().engine.connect() as conn:
-        row = conn.execute(
-            text(f"SELECT {_ROLE_REQUEST_COLUMNS} FROM role_requests WHERE id = :id"),
-            {"id": int(request_id)},
-        ).first()
-    return dict(row._mapping) if row is not None else None
+    return _accounts_repo().get_role_request(int(request_id))
 
 
 def list_role_requests(
@@ -1114,21 +1039,9 @@ def list_role_requests(
     ``user_id`` is the privacy control, not a nicety: passing it means the
     caller may only ever see its own rows, whichever route calls this.
     """
-    where: list[str] = []
-    params: dict[str, Any] = {"limit": max(1, int(limit))}
-    if user_id is not None:
-        where.append("user_id = :user_id")
-        params["user_id"] = int(user_id)
-    if status is not None:
-        where.append("status = :status")
-        params["status"] = str(status)
-    sql = f"SELECT {_ROLE_REQUEST_COLUMNS} FROM role_requests"
-    if where:
-        sql += f" WHERE {' AND '.join(where)}"
-    sql += " ORDER BY id DESC LIMIT :limit"
-    with _get_manager().engine.connect() as conn:
-        rows = conn.execute(text(sql), params).fetchall()
-    return [dict(row._mapping) for row in rows]
+    return _accounts_repo().list_role_requests(
+        user_id=user_id, status=status, limit=limit
+    )
 
 
 def decide_role_request(
@@ -1163,12 +1076,8 @@ def decide_role_request(
     new_status = "approved" if approve else "rejected"
     stamp_str = _clock_stamp()
     with _get_manager().engine.begin() as conn:
-        result = conn.execute(
-            text(
-                "UPDATE role_requests SET status = :status, decided_by = :decided_by, "
-                "decided_at = :decided_at, note = :note "
-                "WHERE id = :id AND status = 'pending'"
-            ),
+        changed = _accounts_repo().decide_role_request(
+            conn,
             {
                 "status": new_status,
                 "decided_by": str(decided_by or "")[:120],
@@ -1177,7 +1086,7 @@ def decide_role_request(
                 "id": int(request_id),
             },
         )
-        if int(result.rowcount or 0) == 0:
+        if changed == 0:
             raise RoleRequestDecided(request_id=int(request_id), status=new_status)
     record_audit(
         table="role_requests",
@@ -1257,10 +1166,7 @@ def login(
     user = verify_login(username, password)
     issued = issue_session(int(user["id"]), ip=ip)
     with _get_manager().engine.begin() as conn:
-        conn.execute(
-            text("UPDATE users SET last_login = :stamp WHERE id = :id"),
-            {"stamp": _clock_stamp(), "id": int(user["id"])},
-        )
+        _accounts_repo().set_last_login(conn, int(user["id"]), _clock_stamp())
     record_audit(
         table="sessions",
         row_id=int(issued["session_id"]),
@@ -1294,11 +1200,9 @@ def issue_session(user_id: int, *, ip: str | None = None) -> dict[str, Any]:
     ttl_hours = session_ttl_hours()
     expires_at = _clock_stamp(_clock_now() + timedelta(hours=ttl_hours))
     with _get_manager().engine.begin() as conn:
-        conn.execute(
-            text(
-                "INSERT INTO sessions (user_id, token_hash, expires_at, created_by_ip) "
-                "VALUES (:user_id, :token_hash, :expires_at, :ip)"
-            ),
+        repo = _accounts_repo()
+        repo.insert_session(
+            conn,
             {
                 "user_id": int(user_id),
                 "token_hash": token_hash,
@@ -1306,16 +1210,13 @@ def issue_session(user_id: int, *, ip: str | None = None) -> dict[str, Any]:
                 "ip": (ip or None),
             },
         )
-        row = conn.execute(
-            text("SELECT id FROM sessions WHERE token_hash = :token_hash"),
-            {"token_hash": token_hash},
-        ).first()
-    if row is None:  # pragma: no cover - defensive
+        session_id = repo.session_id_by_hash(conn, token_hash)
+    if session_id is None:  # pragma: no cover - defensive
         raise ValueError("failed to persist the new session")
     return {
         "token": token,
         "token_hash": token_hash,
-        "session_id": int(row[0]),
+        "session_id": session_id,
         "expires_at": expires_at,
     }
 
@@ -1332,14 +1233,9 @@ def revoke_session(token: str | None, *, actor: str = "api") -> bool:
     token_hash = hash_token(token)
     revoked_at = _clock_stamp()
     with _get_manager().engine.begin() as conn:
-        result = conn.execute(
-            text("UPDATE sessions SET revoked_at = :stamp WHERE token_hash = :h AND revoked_at IS NULL"),
-            {"stamp": revoked_at, "h": token_hash},
-        )
-        changed = int(result.rowcount or 0) > 0
-        row = conn.execute(
-            text("SELECT id, user_id FROM sessions WHERE token_hash = :h"), {"h": token_hash}
-        ).first()
+        repo = _accounts_repo()
+        changed = repo.revoke_session_by_hash(conn, token_hash, revoked_at)
+        row = repo.session_identifiers(conn, token_hash)
     invalidate_session_cache(token_hash)
     if row is not None and changed:
         record_audit(
@@ -1363,19 +1259,9 @@ def _lookup_session(token_hash: str) -> dict[str, Any] | None:
 
     Returns the **auth record** (see :func:`record_from_user`), not the raw row.
     """
-    with _get_manager().engine.connect() as conn:
-        row = conn.execute(
-            text(
-                "SELECT s.id AS session_id, s.user_id, s.expires_at AS session_expires_at, "
-                "s.revoked_at, u.username, u.display_name, u.role, u.enabled "
-                "FROM sessions s JOIN users u ON u.id = s.user_id "
-                "WHERE s.token_hash = :h"
-            ),
-            {"h": token_hash},
-        ).first()
-    if row is None:
+    found = _accounts_repo().lookup_session(token_hash)
+    if found is None:
         return None
-    found = dict(row._mapping)
     if found.get("revoked_at"):
         return None
     if str(found.get("session_expires_at") or "") and _clock_parse(str(found["session_expires_at"])) <= _clock_now():

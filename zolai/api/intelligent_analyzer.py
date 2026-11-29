@@ -8,7 +8,7 @@ Works WITH or WITHOUT Gemini:
 """
 
 import logging
-import sqlite3
+from .. data import db
 from dataclasses import asdict, dataclass
 
 from ..config import config
@@ -58,8 +58,7 @@ class IntelligentAnalyzer:
             language: Source language (zo, en, my)
             use_gemini: Whether to enhance with Gemini (optional)
         """
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(self.db_path)
 
         # Step 1: Get basic dictionary data
         dict_data = self._get_dictionary_data(conn, word, language)

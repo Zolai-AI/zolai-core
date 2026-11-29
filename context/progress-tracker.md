@@ -1,5 +1,6 @@
 # Progress Tracker
 
+**Last reviewed:** 2026-11-25 (workspace plan refresh; verify statuses against current repo evidence before execution)
 # 2026-10-31 (Session — Hierarchical learning quality)
 
 - Hierarchy writes now use `zolai.shared.clock.stamp()` for canonical UTC

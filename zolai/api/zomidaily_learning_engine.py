@@ -15,7 +15,7 @@ Features:
 import json
 import logging
 import re
-import sqlite3
+from .. data import db
 from dataclasses import dataclass
 
 from ..config import config
@@ -49,8 +49,7 @@ class ZomiDailyLearningEngine:
 
     def learn_from_corpus(self) -> LearningReport:
         """Complete learning cycle from ZomiDaily corpus."""
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(self.db_path)
 
         report = LearningReport(
             vocabulary_learned=0,

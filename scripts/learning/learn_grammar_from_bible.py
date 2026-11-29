@@ -26,7 +26,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import sqlite3
+from zolai.data import db
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -63,10 +63,9 @@ def preflight(db_path: str | Path, *, min_bytes: int = MIN_TARGET_BYTES) -> Path
     return path
 
 
-def _connect(db_path: str | Path) -> sqlite3.Connection:
+def _connect(db_path: str | Path) -> db.DBConnection:
     # isolation_level=None → we own BEGIN IMMEDIATE / COMMIT / ROLLBACK.
-    conn = sqlite3.connect(str(db_path), timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
-    conn.row_factory = sqlite3.Row
+    conn = db.connect(str(db_path), timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
     conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     return conn
 
@@ -256,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         print(str(exc), file=sys.stderr)
         return int(exc.code) if isinstance(exc.code, int) else 2
-    except (RuntimeError, sqlite3.Error, OSError) as exc:
+    except (RuntimeError, db.Error, OSError) as exc:
         print(f"ROLLBACK: {exc}", file=sys.stderr)
         return 1
 

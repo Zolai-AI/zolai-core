@@ -382,7 +382,10 @@ class TestFreshSchemaDefaultsAreCanonical:
                 for _cid, column, _type, _nn, dflt, _pk in conn.execute(
                     f'PRAGMA table_info("{table.group(1)}")'
                 ):
-                    if not dflt or "now" not in str(dflt).lower():
+                    # Only quoted 'now' call shapes are time defaults; a plain
+                    # string default like 'unknown' merely contains the
+                    # substring and must not be judged as a timestamp.
+                    if not dflt or "'now'" not in str(dflt).lower():
                         continue
                     stored = conn.execute(f"SELECT {dflt}").fetchone()[0]
                     if not isinstance(stored, str) or not CANONICAL.match(stored):

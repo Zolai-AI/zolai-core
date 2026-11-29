@@ -12,6 +12,8 @@ import time
 from typing import Any, NamedTuple
 
 from sqlalchemy import text
+
+from ..data import db as _db
 from sqlalchemy.exc import OperationalError
 
 from zolai.rag.vectors import encode_embedding
@@ -277,13 +279,10 @@ def _purge_foreign_vectors(conn, sources: set[str] | None = None) -> int:
     Rows without an ``embedding_model`` predate the field and are equally
     unusable next to current vectors, so they are purged with the rest.
     """
-    where = "json_extract(metadata, '$.embedding_model') IS NOT :m"
+    where = f"{_db.json_field_check(conn.engine, 'metadata', 'embedding_model')} IS NOT :m"
     params: dict[str, object] = {"m": EMBEDDING_MODEL}
     if sources is not None:
-        columns = {
-            row[1]
-            for row in conn.execute(text("PRAGMA table_info(knowledge_vectors)"))
-        }
+        columns = _db.sa_table_columns(conn, "knowledge_vectors")
         if "source_type" not in columns:
             return 0
         types = sorted(
@@ -380,11 +379,7 @@ def build_knowledge_vectors(
 
             # Check if table exists
             try:
-                existing = conn.execute(
-                    text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:t"),
-                    {"t": table},
-                ).first()
-                if not existing:
+                if not _db.sa_table_exists(conn, table):
                     log.warning("Table %s does not exist, skipping", table)
                     summary["by_source"][table] = {"status": "missing", "built": 0}
                     continue

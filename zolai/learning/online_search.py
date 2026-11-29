@@ -9,7 +9,7 @@ caching, and search analytics.
 from __future__ import annotations
 
 import logging
-import sqlite3
+from .. data import db
 import time
 from typing import Any
 
@@ -212,8 +212,7 @@ class OnlineSearch:
         results: list[dict[str, Any]] = []
 
         # Search grammar patterns in database
-        conn = sqlite3.connect(str(config.paths.zolai_db))
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(str(config.paths.zolai_db))
         cur = conn.cursor()
 
         try:
@@ -351,8 +350,7 @@ class OnlineSearch:
 
         results: list[dict[str, Any]] = []
 
-        conn = sqlite3.connect(str(config.paths.zolai_db))
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(str(config.paths.zolai_db))
         cur = conn.cursor()
 
         try:
@@ -442,8 +440,7 @@ class OnlineSearch:
 
         results: list[dict[str, Any]] = []
 
-        conn = sqlite3.connect(str(config.paths.zolai_db))
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(str(config.paths.zolai_db))
         cur = conn.cursor()
 
         try:
@@ -500,8 +497,7 @@ class OnlineSearch:
 
     def _search_bible(self, query: str, limit: int) -> list[dict[str, Any]]:
         """Internal Bible search."""
-        conn = sqlite3.connect(str(config.paths.zolai_db))
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(str(config.paths.zolai_db))
         cur = conn.cursor()
 
         try:
@@ -540,8 +536,7 @@ class OnlineSearch:
 
     def _search_dictionary(self, query: str, limit: int) -> list[dict[str, Any]]:
         """Internal dictionary search."""
-        conn = sqlite3.connect(str(config.paths.zolai_db))
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(str(config.paths.zolai_db))
         cur = conn.cursor()
 
         try:

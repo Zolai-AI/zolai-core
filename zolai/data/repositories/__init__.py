@@ -7,9 +7,12 @@ transactions, version tracking, and audit logging.
 from pathlib import Path
 
 from ...config import config
+from .accounts import UserAccountRepository
 from .alignment import AlignmentRepository
+from .assistant import AssistantFeedbackRepository
+from .auth import ApiKeysRepository, AuditTrailRepository
 from .base import BaseRepository
-from .bible import BibleAnalysisRepository, BibleRepository
+from .bible import BibleAnalysisRepository, BibleContextRepository, BibleRepository
 from .dictionary import DictionaryEnZoRepository, DictionaryRepository
 from .exercise import ExerciseRepository
 from .extended import (
@@ -23,6 +26,7 @@ from .extended import (
     TrainingValidationRepository,
     VerbRepository,
 )
+from .factory import DRIVER_REPOSITORIES, get_repository, repository_names
 from .foundation import (
     FOUNDATION_REPOSITORIES,
     CanonicalParagraphsRepository,
@@ -45,6 +49,7 @@ from .foundation import (
 )
 from .grammar import GrammarRepository, WordCollocationRepository
 from .knowledge import ClaimRepository, HypothesisRepository, KnowledgeVersionRepository
+from .lexicon import LexiconRepository
 from .observation import (
     AttestationIndexRepository,
     ObservationRepository,
@@ -52,6 +57,7 @@ from .observation import (
 )
 from .phrase import PhraseRepository
 from .provenance import AuditRepository, ProvenanceRepository
+from .records import DictionaryDeleteRepository, RecordsRepository
 from .translation import TranslationRepository, WordAlignmentRepository
 from .vocabulary import VocabularyRepository, WordUsageRepository
 
@@ -71,15 +77,21 @@ def _bootstrap_isolated_engine(engine) -> None:
 
 __all__ = [
     "AlignmentRepository",
+    "ApiKeysRepository",
+    "UserAccountRepository",
     "AttestationIndexRepository",
+    "AssistantFeedbackRepository",
     "AuditRepository",
+    "AuditTrailRepository",
     "BaseRepository",
     "BibleAnalysisRepository",
+    "BibleContextRepository",
     "BibleRepository",
     "ClaimRepository",
     "CorrectionRepository",
     "DictionaryEnZoRepository",
     "DictionaryRepository",
+    "DictionaryDeleteRepository",
     "ExerciseRepository",
     "FOUNDATION_REPOSITORIES",
     "CanonicalParagraphsRepository",
@@ -101,16 +113,21 @@ __all__ = [
     "get_engine",
     "get_foundation_repositories",
     "get_repositories",
+    "get_repository",
+    "repository_names",
+    "DRIVER_REPOSITORIES",
     "GrammarInstructionRepository",
     "GrammarRepository",
     "HypothesisRepository",
     "KnowledgeVectorRepository",
     "KnowledgeVersionRepository",
+    "LexiconRepository",
     "NgramRepository",
     "ObservationRepository",
     "ParticleRepository",
     "PhraseRepository",
     "ProvenanceRepository",
+    "RecordsRepository",
     "SimbuRepository",
     "TrainingValidationRepository",
     "TranslationRepository",
@@ -178,6 +195,9 @@ def get_repositories(db_path=None, engine=None) -> dict[str, BaseRepository]:
         "word_observation_stats": WordStatsRepository(engine),
         "attestation_index": AttestationIndexRepository(engine),
         "kg": KGRepository(engine),
+        "assistant_feedback": AssistantFeedbackRepository(engine),
+        "api_keys": ApiKeysRepository(engine),
+        "audit_trail": AuditTrailRepository(engine),
     }
     # Add foundation repositories
     repos.update(get_foundation_repositories(engine))

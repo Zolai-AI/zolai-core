@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import random
-import sqlite3
+from zolai.data import db
 from pathlib import Path
 
 from zolai.config import config
@@ -58,10 +58,10 @@ def guess_pos(token: str) -> str:
     # Clean token (remove punctuation)
     clean = token.rstrip(".,;:!?")
     lower = clean.lower()
-    
+
     if lower in POS_PATTERNS:
         return POS_PATTERNS[lower]
-    
+
     # Heuristics
     if clean and clean[0].isupper() and len(clean) > 1:
         return "PROPN"
@@ -81,7 +81,7 @@ def guess_pos(token: str) -> str:
         return "ADP"
     if clean in {"kei", "lo"}:
         return "PART"
-    
+
     return "X"
 
 
@@ -108,10 +108,9 @@ def create_annotation(sentence_id: str, text: str, source: str) -> dict:
 
 def load_sentences_from_bible(limit: int = 500) -> list[dict]:
     """Load sentences from bible_verses table."""
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = db.connect(DB_PATH)
     cursor = conn.cursor()
-    
+
     cursor.execute("""
         SELECT zo_tdb77 as text, 'bible' as source, rowid as sentence_id
         FROM bible_verses
@@ -119,7 +118,7 @@ def load_sentences_from_bible(limit: int = 500) -> list[dict]:
         ORDER BY RANDOM()
         LIMIT ?
     """, (limit,))
-    
+
     sentences = [dict(row) for row in cursor.fetchall()]
     conn.close()
     return sentences
@@ -127,10 +126,9 @@ def load_sentences_from_bible(limit: int = 500) -> list[dict]:
 
 def load_sentences_from_dictionary(limit: int = 200) -> list[dict]:
     """Load words from dictionary table."""
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = db.connect(DB_PATH)
     cursor = conn.cursor()
-    
+
     cursor.execute("""
         SELECT zolai as text, 'dictionary' as source, rowid as sentence_id
         FROM dictionary
@@ -138,7 +136,7 @@ def load_sentences_from_dictionary(limit: int = 200) -> list[dict]:
         ORDER BY RANDOM()
         LIMIT ?
     """, (limit,))
-    
+
     sentences = [dict(row) for row in cursor.fetchall()]
     conn.close()
     return sentences
@@ -148,7 +146,7 @@ def expand_pos_gold(target: int = 500):
     """Expand POS gold set."""
     GOLD_DIR.mkdir(parents=True, exist_ok=True)
     gold_file = GOLD_DIR / "pos_gold_v0.jsonl"
-    
+
     # Load existing
     existing = set()
     if gold_file.exists():
@@ -156,29 +154,29 @@ def expand_pos_gold(target: int = 500):
             for line in f:
                 item = json.loads(line.strip())
                 existing.add(item['sentence_id'])
-    
+
     print(f"Existing annotations: {len(existing)}")
-    
+
     # Load more sentences
     bible_sentences = load_sentences_from_bible(target * 2)
     dict_sentences = load_sentences_from_dictionary(target)
     all_sentences = bible_sentences + dict_sentences
-    
+
     new_count = 0
     with open(gold_file, 'a', encoding='utf-8') as f:
         for sent in all_sentences:
             sid = str(sent['sentence_id'])
             if sid in existing:
                 continue
-            
+
             ann = create_annotation(sid, sent['text'], sent['source'])
             f.write(json.dumps(ann, ensure_ascii=False) + '\n')
             existing.add(sid)
             new_count += 1
-            
+
             if new_count >= target:
                 break
-    
+
     print(f"Added {new_count} new POS annotations. Total: {len(existing)}")
     return new_count
 
@@ -186,16 +184,16 @@ def expand_pos_gold(target: int = 500):
 def expand_morph_gold(target: int = 100):
     """Expand morphology gold set."""
     gold_file = GOLD_DIR / "morph_gold_v0.jsonl"
-    
+
     existing = set()
     if gold_file.exists():
         with open(gold_file, 'r', encoding='utf-8') as f:
             for line in f:
                 item = json.loads(line.strip())
                 existing.add(item['sentence_id'])
-    
+
     print(f"Existing morphology: {len(existing)}")
-    
+
     # Common Zolai compounds for morphology
     compounds = [
         ("vantung", ["van", "tung"], "heaven"),
@@ -224,14 +222,14 @@ def expand_morph_gold(target: int = 100):
         ("hong", ["hong"], "directional"),
         ("kik", ["kik"], "directional"),
     ]
-    
+
     new_count = 0
     with open(gold_file, 'a', encoding='utf-8') as f:
         for i, (word, segs, gloss) in enumerate(compounds):
             sid = f"morph_{i}"
             if sid in existing:
                 continue
-            
+
             ann = {
                 "sentence_id": sid,
                 "text": word,
@@ -242,10 +240,10 @@ def expand_morph_gold(target: int = 100):
             }
             f.write(json.dumps(ann, ensure_ascii=False) + '\n')
             new_count += 1
-            
+
             if new_count >= target:
                 break
-    
+
     print(f"Added {new_count} new morphology annotations. Total: {len(existing) + new_count}")
     return new_count
 
@@ -253,16 +251,16 @@ def expand_morph_gold(target: int = 100):
 def expand_grammar_gold(target: int = 200):
     """Expand grammar gold set with ZVS 2018 violations."""
     gold_file = GOLD_DIR / "grammar_gold_v0.jsonl"
-    
+
     existing = set()
     if gold_file.exists():
         with open(gold_file, 'r', encoding='utf-8') as f:
             for line in f:
                 item = json.loads(line.strip())
                 existing.add(item['sentence_id'])
-    
+
     print(f"Existing grammar: {len(existing)}")
-    
+
     # Correct sentences (no errors)
     correct_sentences = [
     ("Mi in Pasian a kiphi hi", []),
@@ -359,7 +357,7 @@ def expand_grammar_gold(target: int = 200):
         ("A kik pai hi", []),
         ("Ka ne zo hi", []),
     ]
-    
+
     # Sentences with ZVS 2018 violations
     violation_sentences = [
     ("A cu a om hi", [{"type": "zvs_violation", "token": "cu", "expected": "tua", "position": 1}]),
@@ -420,7 +418,7 @@ def expand_grammar_gold(target: int = 200):
         ("Pasian in vantung a piangsak cu", [{"type": "zvs_violation", "token": "cu", "expected": "tua", "position": 5}]),
         ("A suah om hi", [{"type": "zvs_violation", "token": "suah", "expected": "suahtakna", "position": 1}]),
     ]
-    
+
     new_count = 0
     with open(gold_file, 'a', encoding='utf-8') as f:
         # Add correct sentences
@@ -438,10 +436,10 @@ def expand_grammar_gold(target: int = 200):
             }
             f.write(json.dumps(ann, ensure_ascii=False) + '\n')
             new_count += 1
-            
+
             if new_count >= target // 2:
                 break
-        
+
         # Add violation sentences
         for i, (text, errors) in enumerate(violation_sentences):
             sid = f"gram_violation_{i}"
@@ -457,10 +455,10 @@ def expand_grammar_gold(target: int = 200):
             }
             f.write(json.dumps(ann, ensure_ascii=False) + '\n')
             new_count += 1
-            
+
             if new_count >= target:
                 break
-    
+
     print(f"Added {new_count} new grammar annotations. Total: {len(existing) + new_count}")
     return new_count
 
@@ -469,23 +467,23 @@ def main():
     print("=" * 60)
     print("Expanding Gold Sets for ZolaiBench v0.1")
     print("=" * 60)
-    
+
     # Expand POS gold set to 500
     print("\n[1/3] Expanding POS gold set...")
     expand_pos_gold(500)
-    
+
     # Expand morphology gold set to 100
     print("\n[2/3] Expanding Morphology gold set...")
     expand_morph_gold(100)
-    
+
     # Expand grammar gold set to 200
     print("\n[3/3] Expanding Grammar gold set...")
     expand_grammar_gold(200)
-    
+
     print("\n" + "=" * 60)
     print("Gold set expansion complete!")
     print("=" * 60)
-    
+
     # Reload into eval DB
     print("\nReloading into evaluation database...")
     import subprocess
@@ -493,17 +491,17 @@ def main():
         ".venv/bin/python", "-m", "zolai.cli.main", "eval", "init-gold", "pos_gold_v0"
     ], cwd=str(config.paths.root), capture_output=True, text=True)
     print(result.stdout)
-    
+
     result = subprocess.run([
         ".venv/bin/python", "-m", "zolai.cli.main", "eval", "init-gold", "morph_gold_v0"
     ], cwd=str(config.paths.root), capture_output=True, text=True)
     print(result.stdout)
-    
+
     result = subprocess.run([
         ".venv/bin/python", "-m", "zolai.cli.main", "eval", "init-gold", "grammar_gold_v0"
     ], cwd=str(config.paths.root), capture_output=True, text=True)
     print(result.stdout)
-    
+
     # Run evaluation
     print("\nRunning evaluation on expanded sets...")
     result = subprocess.run([

@@ -18,10 +18,18 @@ import logging
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from .errors import internal_http_error
 from .rbac import ROLE_ANONYMOUS, require_role, role_for
+from .ui_stream import (
+    UI_STREAM_HEADERS,
+    sse,
+    sse_done,
+    stream_body,
+    stream_open,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -324,27 +332,9 @@ async def run_task(payload: RunIn, request: Request) -> dict[str, Any]:
     task = payload.task
     limit = _effective_limit(request, payload.limit)
     orch = _orchestrator()
-
-    if task not in _BLOCKING:
-        raise HTTPException(status_code=400, detail={
-            "error": "unknown_task", "task": task,
-            "supported": sorted(_BLOCKING),
-        })
-
+    _require_task(task)
     try:
-        if task == "translate":
-            result = await orch.translate(payload.source_text,
-                                          payload.target_lang, payload.source_lang)
-        elif task == "validate_grammar":
-            result = await orch.validate_grammar(payload.source_text)
-        elif task == "correct_grammar":
-            result = await orch.correct_grammar(payload.source_text)
-        elif task == "learn_bible_patterns":
-            result = await orch.learn_bible_patterns(payload.pattern_type, limit)
-        elif task == "build_vocabulary":
-            result = await orch.build_vocabulary(limit, payload.min_frequency)
-        else:
-            result = await orch.extract_collocations(limit)
+        result = await _execute_task(orch, payload, task, limit)
     except TimeoutError as exc:
         raise HTTPException(status_code=504,
                             detail={"error": "task_timeout", "task": task}) from exc
@@ -362,10 +352,86 @@ async def run_task(payload: RunIn, request: Request) -> dict[str, Any]:
             ),
             log_context={"task": task},
         ) from exc
-
     return {
         "task": task,
         "result": result,
         "limit_applied": limit,
         "limit_clamped": limit != payload.limit,
     }
+
+
+@admin_router.post("/run/stream")
+async def run_task_stream(payload: RunIn, request: Request) -> StreamingResponse:
+    """One orchestrator task as an AI SDK UI message stream.
+
+    Same public guard, same rate bucket, same clamped ``limit``, same
+    engine as :func:`run_task` — framed for ``useChat``. A learning task
+    is one structured payload, so the stream carries it verbatim as a
+    ``data-result`` part (plus the honest ``data-status``); no prose is
+    invented for tasks that have none. A timeout/failure is one
+    ``error`` chunk with the same stable codes the JSON route uses.
+    """
+    task = payload.task
+    limit = _effective_limit(request, payload.limit)
+    orch = _orchestrator()
+    _require_task(task)
+
+    async def generate():
+        for chunk in stream_open():
+            yield sse(chunk)
+        try:
+            result = await _execute_task(orch, payload, task, limit)
+        except TimeoutError:
+            yield sse({"type": "error", "errorText": "task_timeout"})
+            yield sse({"type": "finish-step"})
+            yield sse({"type": "finish"})
+        except HTTPException:
+            raise  # 400 already answered before the stream opened
+        except Exception:
+            logger.exception("learning task %s failed (stream)", task)
+            yield sse({"type": "error", "errorText": "task_failed"})
+            yield sse({"type": "finish-step"})
+            yield sse({"type": "finish"})
+        else:
+            for chunk in stream_body({
+                "result": {
+                    "task": task,
+                    "result": result,
+                    "limit_applied": limit,
+                    "limit_clamped": limit != payload.limit,
+                },
+            }):
+                yield sse(chunk)
+        yield sse_done()
+
+    return StreamingResponse(generate(), media_type="text/event-stream",
+                             headers=dict(UI_STREAM_HEADERS))
+
+
+def _require_task(task: str) -> None:
+    if task not in _BLOCKING:
+        raise HTTPException(status_code=400, detail={
+            "error": "unknown_task", "task": task,
+            "supported": sorted(_BLOCKING),
+        })
+
+
+async def _execute_task(orch, payload: RunIn, task: str, limit: int) -> Any:
+    """Dispatch one blocking learning task on the shared orchestrator.
+
+    The error mapping (stable codes, no upstream text) stays in the
+    routes; this is only the task switch both routes share.
+    """
+    if task == "translate":
+        return await orch.translate(payload.source_text,
+                                    payload.target_lang, payload.source_lang)
+    if task == "validate_grammar":
+        return await orch.validate_grammar(payload.source_text)
+    if task == "correct_grammar":
+        return await orch.correct_grammar(payload.source_text)
+    if task == "learn_bible_patterns":
+        return await orch.learn_bible_patterns(payload.pattern_type, limit)
+    if task == "build_vocabulary":
+        return await orch.build_vocabulary(limit, payload.min_frequency)
+    return await orch.extract_collocations(limit)
+

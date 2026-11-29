@@ -157,8 +157,8 @@ ZOLAI_BILINGUAL_PROMPT = (
     "5. FORBIDDEN (ZVS 2018 non-compliant) — NEVER use:\n"
     "   pathian → pasian, ram → gam, fapa → tapa,\n"
     "   bawipa → topa, siangpahrang → kumpipa,\n"
-    "   cu/cun → tua, suah → suahtakna,\n"
-    "   zalenna → suahtakna, nunnak → nuntakna\n"
+    "   suah → suahtakna\n"
+    "   Dialect intrusion (not Zolai): cu/cun (Hakha/Lai) — do not use in Zolai; use 'tua' when meaning 'that/when'\n"
     "6. Use SOV word order.\n"
     "7. Use ergative 'in' for transitive subjects.\n"
     "8. If a user's Zolai contains a fake word, correct it:\n"
@@ -1117,76 +1117,15 @@ def create_app() -> FastAPI:
 
         Returns:
             Full audit trail of what was deleted across all tables
+
+        The per-table UPDATE + ``data_audit_log`` writes live in
+        :class:`zolai.data.repositories.records.DictionaryDeleteRepository`.
         """
-        import sqlite3
-        from datetime import datetime, timezone
+        from ..data.repositories import get_repository
 
-        from ..config import config
-
-        db_path = config.paths.zolai_db
-        conn = sqlite3.connect(str(db_path))
-        cur = conn.cursor()
-
-        now = datetime.now(timezone.utc).isoformat()
-        deleted_by_id = f"{deleted_by}@{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}"
-
-        results = {"word": word, "deleted_by": deleted_by, "deleted_at": now, "tables_affected": []}
-
-        # Tables to soft delete from (with their primary key column)
-        tables_to_delete = [
-            ("dictionary", "zolai"),
-            ("dictionary_en_zo", "english"),
-            ("dictionary_import", "zolai"),
-            ("dictionary_en_zo_import", "english"),
-        ]
-
-        for table, pk_col in tables_to_delete:
-            # First, check if record exists and get its data for audit
-            pk_name = "zolai" if "dictionary" in table and "en_zo" not in table else "english"
-            cur.execute(f'SELECT * FROM "{table}" WHERE "{pk_name}" = ?', (word,))
-            existing = cur.fetchone()
-
-            if existing:
-                # Get column names
-                cur.execute(f'PRAGMA table_info("{table}")')
-                [col[1] for col in cur.fetchall()]
-
-                # Log to data_audit_log before deletion
-                cur.execute(
-                    """INSERT INTO data_audit_log (table_name, row_id, field, old_value, new_value, changed_at, reason)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (table, 0, "is_deleted", "0", "1", now, f"{reason} by {deleted_by}")
-                )
-
-                # Also log the deleted_by info
-                cur.execute(
-                    """INSERT INTO data_audit_log (table_name, row_id, field, old_value, new_value, changed_at, reason)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (table, 0, "deleted_by", "", deleted_by_id, now, f"{reason} by {deleted_by}")
-                )
-
-                # Soft delete
-                cur.execute(
-                    f'UPDATE "{table}" SET is_deleted = 1, deleted_at = ? WHERE "{pk_col}" = ?',
-                    (now, word)
-                )
-                rows_affected = cur.rowcount
-
-                if rows_affected > 0:
-                    results["tables_affected"].append({
-                        "table": table,
-                        "rows_affected": rows_affected,
-                        "primary_key": word
-                    })
-
-        conn.commit()
-        conn.close()
-
-        total_affected = sum(t["rows_affected"] for t in results["tables_affected"])
-        results["success"] = total_affected > 0
-        results["total_rows_affected"] = total_affected
-
-        return results
+        return get_repository("dictionary_delete").soft_delete_word(
+            word, deleted_by=deleted_by, reason=reason
+        )
 
     @app.get("/dictionary/search/all")
     def dictionary_search_all(q: str, limit: int = 20):
@@ -1308,32 +1247,14 @@ def create_app() -> FastAPI:
         number, and the old ``index_path`` pointed at a JSONL bundle that the
         DB-first reader never loads.
         """
-        from sqlalchemy import text as sql_text
+        from ..data.repositories import get_repository
 
-        from ..data.repositories import get_engine
-
-        with get_engine().connect() as conn:
-            row = conn.execute(
-                sql_text(
-                    "SELECT COUNT(*), "
-                    "COALESCE(SUM(CASE WHEN embedding IS NOT NULL AND embedding <> '' "
-                    "THEN 1 ELSE 0 END), 0) "
-                    "FROM knowledge_vectors"
-                )
-            ).first()
-            by_source = dict(
-                conn.execute(
-                    sql_text(
-                        "SELECT source, COUNT(*) FROM knowledge_vectors "
-                        "GROUP BY source ORDER BY COUNT(*) DESC"
-                    )
-                ).all()
-            )
+        counts = get_repository("knowledge_vectors").status_counts()
         return {
-            "indexed_chunks": int(row[0] or 0),
-            "has_vectors": int(row[1] or 0) > 0,
+            "indexed_chunks": counts["indexed_chunks"],
+            "has_vectors": counts["has_vectors"],
             "db_path": str(config.paths.db),
-            "vectors_by_source": {str(k): int(v) for k, v in by_source.items()},
+            "vectors_by_source": counts["vectors_by_source"],
             "index_path": str(config.paths.data_knowledge / "knowledge_vectors.jsonl"),
         }
 

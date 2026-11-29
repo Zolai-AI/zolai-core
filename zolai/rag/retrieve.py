@@ -988,6 +988,9 @@ class UnifiedRetriever:
         limit: int = 5,
         provider: str | None = None,
         model: str | None = None,
+        *,
+        vibe: str | None = None,
+        system_prompt: str | None = None,
     ) -> dict[str, Any]:
         """Full RAG: question → retrieval → a **model-written** answer.
 
@@ -1052,11 +1055,30 @@ class UnifiedRetriever:
         system = (
             "You answer questions about the Zolai (Zomi) language using ONLY the "
             "evidence given below. The evidence is retrieved corpus rows, each "
-            "tagged [n] with its source table. Cite the bracketed numbers you "
-            "rely on. If the evidence does not answer the question, say so "
-            "plainly and name what is missing — never fill the gap with "
+            "tagged [n] with its source table. Cite the bracketed number when "
+            "you use a fact. If the evidence is insufficient, say so clearly. Never fill the gap with "
             "general knowledge or invented translations."
         )
+        vibe_key = (vibe or "").strip().lower()
+        vibe_map = {
+            "balanced": "Respond in a balanced, neutral tone — clear and helpful.",
+            "teacher": "Respond as a patient teacher: explain step by step and encourage learning.",
+            "concise": "Respond concisely with only essential detail.",
+            "detailed": "Respond in detail with thorough explanations and useful context.",
+            "formal": "Respond in a formal, professional tone.",
+            "casual": "Respond in a friendly, casual tone while staying accurate.",
+            "scholar": "Respond as a careful scholar: be precise and distinguish facts from inference.",
+            "creative": "Respond with an engaging voice while preserving factual accuracy.",
+        }
+        if vibe_key:
+            system += "\n\nTone/style:\n- " + vibe_map.get(vibe_key, f"Respond with a {vibe_key[:120]} tone.")
+        custom = (system_prompt or "").strip()
+        if custom:
+            custom = " ".join(custom.split())[:4000]
+            system += (
+                "\n\nAdditional user instructions (follow when they do not conflict with evidence/citation rules):\n"
+                + custom
+            )
         user = (
             f"Evidence:\n{context or '(no evidence retrieved)'}\n\n"
             f"Question: {question}\n\nAnswer using the evidence above."

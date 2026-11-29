@@ -1,6 +1,6 @@
 import json
 import re
-import sqlite3
+from zolai.data import db
 from pathlib import Path
 
 """
@@ -33,4 +33,4 @@ def stream_jsonl(path):
             yield json.loads(line)
 
 def get_db_conn(db_path):
-    return sqlite3.connect(db_path)
+    return db.connect(db_path)

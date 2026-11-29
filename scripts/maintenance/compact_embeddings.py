@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 
@@ -24,7 +24,7 @@ BATCH = 500
 
 
 def compact(db_path: Path, *, dry_run: bool = False) -> dict[str, int]:
-    conn = sqlite3.connect(str(db_path), timeout=60, isolation_level=None)
+    conn = db.connect(str(db_path), timeout=60, isolation_level=None)
     conn.execute("PRAGMA busy_timeout=60000")
     try:
         pending = conn.execute(

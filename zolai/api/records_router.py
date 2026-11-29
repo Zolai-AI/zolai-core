@@ -22,12 +22,12 @@ record-review router reuses (single source of truth).
 
 from __future__ import annotations
 
-import sqlite3
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from ..config import config
+from ..data.repositories import get_repository
+from ..data.repositories.records import TableUnavailable
 from . import auth
 
 router = APIRouter(prefix="/api/v1", tags=["records"])
@@ -71,21 +71,20 @@ RECORDS_READ_SCOPE: dict[str, str] = {"contributions": "dataset:edit"}
 RECORDS_REDACTED_COLUMNS: dict[str, tuple[str, ...]] = {"contributions": ("email",)}
 
 
-def connect_db() -> sqlite3.Connection:
-    """Open the canonical SQLite store (short-lived, one per request)."""
-    conn = sqlite3.connect(str(config.paths.db), timeout=10)
-    conn.row_factory = sqlite3.Row
-    return conn
+def _records_repo():
+    """Records repository over the configured store (one short session per call).
 
-
-def table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
-    """Column names of ``table`` (empty when the table does not exist)."""
-    return [row["name"] for row in conn.execute(f'PRAGMA table_info("{table}")')]
+    All SQL lives in :class:`zolai.data.repositories.records.RecordsRepository`;
+    this router keeps HTTP status mapping and scope enforcement only.
+    """
+    return get_repository("records")
 
 
 def escape_like(term: str) -> str:
     """Escape LIKE wildcards in user input (paired with ``ESCAPE '\\'``)."""
-    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    from ..data.repositories.records import escape_like as _el
+
+    return _el(term)
 
 
 def _require_whitelisted(table: str) -> tuple[str, ...]:
@@ -145,56 +144,22 @@ def list_records(
     _require_read_scope(request, table)
     redacted = RECORDS_REDACTED_COLUMNS.get(table, ())
 
-    conn = connect_db()
     try:
-        available = table_columns(conn, table)
-        if not available:
-            raise HTTPException(
-                status_code=500,
-                detail={"error": "table_unavailable", "table": table},
-            )
+        page = _records_repo().list_page(
+            table,
+            search_fields=search_fields,
+            redacted=redacted,
+            q=q,
+            cursor=cursor,
+            limit=limit,
+        )
+    except TableUnavailable:
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "table_unavailable", "table": table},
+        ) from None
 
-        where: list[str] = []
-        params: list[Any] = []
-        if cursor is not None:
-            where.append("id > ?")
-            params.append(cursor)
-        if q is not None:
-            fields = [field for field in search_fields if field in available]
-            if not fields:
-                raise HTTPException(
-                    status_code=500,
-                    detail={"error": "table_unavailable", "table": table},
-                )
-            pattern = f"%{escape_like(q.strip())}%"
-            clauses = [f"{field} LIKE ? ESCAPE '\\'" for field in fields]
-            where.append(f"({' OR '.join(clauses)})")
-            params.extend([pattern] * len(fields))
-
-        # Projected, not ``SELECT *``: a redacted column never leaves the store,
-        # so no page of this table can carry it — and a column added tomorrow
-        # cannot join the payload by accident.  Both names come from this
-        # table's own ``PRAGMA table_info``, never from the caller.
-        projected = [column for column in available if column not in redacted]
-        sql = f"SELECT {', '.join(projected)} FROM \"{table}\""
-        if where:
-            sql += f" WHERE {' AND '.join(where)}"
-        sql += " ORDER BY id ASC LIMIT ?"
-        params.append(limit + 1)
-
-        rows = [dict(row) for row in conn.execute(sql, params)]
-    finally:
-        conn.close()
-
-    has_more = len(rows) > limit
-    items = rows[:limit]
-    next_cursor = str(items[-1]["id"]) if (has_more and items) else None
-    return {
-        "table": table,
-        "items": items,
-        "next_cursor": next_cursor,
-        "has_more": has_more,
-    }
+    return {"table": table, **page}
 
 
 # ---------------------------------------------------------------------------
@@ -210,31 +175,7 @@ def list_audit(
     cursor: int | None = Query(None, ge=0, description="Opaque cursor = id of the oldest item seen"),
 ) -> dict[str, Any]:
     """Tail ``data_audit_log`` newest-first; ``cursor`` walks further back."""
-    where: list[str] = []
-    params: list[Any] = []
-    if table is not None:
-        where.append("table_name = ?")
-        params.append(table)
-    if row_id is not None:
-        where.append("row_id = ?")
-        params.append(row_id)
-    if cursor is not None:
-        where.append("id < ?")
-        params.append(cursor)
-
-    sql = "SELECT * FROM data_audit_log"
-    if where:
-        sql += f" WHERE {' AND '.join(where)}"
-    sql += " ORDER BY id DESC LIMIT ?"
-    params.append(limit + 1)
-
-    conn = connect_db()
-    try:
-        rows = [dict(row) for row in conn.execute(sql, params)]
-    finally:
-        conn.close()
-
-    has_more = len(rows) > limit
-    items = rows[:limit]
-    next_cursor = str(items[-1]["id"]) if (has_more and items) else None
-    return {"items": items, "next_cursor": next_cursor, "has_more": has_more}
+    page = _records_repo().audit_page(
+        table=table, row_id=row_id, cursor=cursor, limit=limit
+    )
+    return page

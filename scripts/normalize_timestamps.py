@@ -38,7 +38,7 @@ import argparse
 import json
 import os
 import re
-import sqlite3
+from zolai.data import db
 import subprocess
 import sys
 import time
@@ -73,7 +73,7 @@ def classify(value: str) -> str:
     return "unknown"
 
 
-def timestamp_columns(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+def timestamp_columns(conn: db.DBConnection) -> list[tuple[str, str]]:
     """Every ``(table, column)`` whose name says "stamp" — not filtered by declared type.
 
     The corpus declares these columns as ``TEXT`` (168), ``VARCHAR`` (21),
@@ -97,7 +97,7 @@ def timestamp_columns(conn: sqlite3.Connection) -> list[tuple[str, str]]:
     return out
 
 
-def scan(conn: sqlite3.Connection) -> dict[str, dict[str, dict[str, int]]]:
+def scan(conn: db.DBConnection) -> dict[str, dict[str, dict[str, int]]]:
     """Per table, per column, a count of rows in each serialisation."""
     report: dict[str, dict[str, dict[str, int]]] = {}
     for table, column in timestamp_columns(conn):
@@ -106,7 +106,7 @@ def scan(conn: sqlite3.Connection) -> dict[str, dict[str, dict[str, int]]]:
             rows = conn.execute(
                 f'SELECT "{column}" FROM "{table}" WHERE "{column}" IS NOT NULL AND typeof("{column}")=\'text\''
             ).fetchall()
-        except sqlite3.Error:
+        except db.Error:
             continue
         for (value,) in rows:
             kind = classify(value)
@@ -126,7 +126,7 @@ def mixed(report: dict) -> list[tuple[str, str, dict[str, int]]]:
     ]
 
 
-def convertible(conn: sqlite3.Connection, table: str, column: str) -> list[tuple[int, str, str]]:
+def convertible(conn: db.DBConnection, table: str, column: str) -> list[tuple[int, str, str]]:
     """``(rowid, old, new)`` for every non-canonical value that parses.
 
     Every text value is read back through :func:`parse` rather than filtered with
@@ -154,8 +154,8 @@ def convertible(conn: sqlite3.Connection, table: str, column: str) -> list[tuple
     return out
 
 
-def apply_migration(db: Path, *, apply: bool, sidecar: Path) -> int:
-    read_only = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+def apply_migration(db_path: Path, *, apply: bool, sidecar: Path) -> int:
+    read_only = db.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         report = scan(read_only)
         targets = mixed(report)
@@ -168,7 +168,7 @@ def apply_migration(db: Path, *, apply: bool, sidecar: Path) -> int:
         read_only.close()
 
     total = sum(len(changes) for _table, _column, changes in plan)
-    print(f"{'APPLYING' if apply else 'DRY RUN'} — {db}")
+    print(f"{'APPLYING' if apply else 'DRY RUN'} — {db_path}")
     print(f"{len(plan)} column(s), {total} row value(s) to rewrite")
     for table, column, changes in plan:
         examples = ", ".join(f"{old!r} -> {new!r}" for _, old, new in changes[:2])
@@ -184,7 +184,7 @@ def apply_migration(db: Path, *, apply: bool, sidecar: Path) -> int:
         print("nothing to rewrite")
         return 0
 
-    holders = _other_writers(db)
+    holders = _other_writers(db_path)
     if holders:
         # ``fuser`` reports every process with the file open, readers included —
         # a ``zolai rag search`` holding a shared WAL handle is not a conflict.
@@ -192,7 +192,7 @@ def apply_migration(db: Path, *, apply: bool, sidecar: Path) -> int:
         # write lock or waits for it, so the PID list is advisory only.
         print(f"note: PID(s) {holders} also hold the database; waiting on the write lock")
 
-    conn = sqlite3.connect(db, isolation_level=None, timeout=120.0)
+    conn = db.connect(db_path, isolation_level=None, timeout=120.0)
     written = 0
     try:
         conn.execute("PRAGMA busy_timeout = 120000")
@@ -218,7 +218,7 @@ def apply_migration(db: Path, *, apply: bool, sidecar: Path) -> int:
                             )
                         conn.execute("COMMIT")
                         break
-                    except sqlite3.OperationalError as exc:
+                    except db.OperationalError as exc:
                         if conn.in_transaction:
                             conn.execute("ROLLBACK")
                         if "locked" not in str(exc).lower() or attempt == 6:
@@ -238,7 +238,7 @@ def apply_migration(db: Path, *, apply: bool, sidecar: Path) -> int:
     finally:
         conn.close()
 
-    verify = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+    verify = db.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         still_mixed = mixed(scan(verify))
     finally:
@@ -253,16 +253,16 @@ def apply_migration(db: Path, *, apply: bool, sidecar: Path) -> int:
     return 0
 
 
-def _other_writers(db: Path) -> list[int]:
+def _other_writers(db_path: Path) -> list[int]:
     """PIDs holding ``db`` open — the same single-writer gate the DB tracks use."""
     try:
-        proc = subprocess.run(["fuser", str(db)], capture_output=True, text=True, timeout=30, check=False)
+        proc = subprocess.run(["fuser", str(db_path)], capture_output=True, text=True, timeout=30, check=False)
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return []
     return [int(tok) for tok in proc.stdout.split() if tok.isdigit() and int(tok) != os.getpid()]
 
 
-def revert(sidecar: Path, db: Path) -> int:
+def revert(sidecar: Path, db_path: Path) -> int:
     if not sidecar.exists():
         print(f"no ledger at {sidecar}", file=sys.stderr)
         return 2
@@ -270,10 +270,10 @@ def revert(sidecar: Path, db: Path) -> int:
     if not entries:
         print("ledger is empty — nothing to restore")
         return 0
-    holders = _other_writers(db)
+    holders = _other_writers(db_path)
     if holders:
         print(f"note: PID(s) {holders} also hold the database; waiting on the write lock")
-    conn = sqlite3.connect(str(db), isolation_level=None, timeout=120.0)
+    conn = db.connect(str(db_path), isolation_level=None, timeout=120.0)
     restored = 0
     try:
         conn.execute("PRAGMA busy_timeout = 120000")
@@ -312,18 +312,18 @@ def main() -> int:
     if args.db is None:
         from zolai.config import config
 
-        db = Path(config.paths.db)
+        db_file = Path(config.paths.db)
     else:
-        db = args.db
-    if not db.exists():
-        print(f"no database at {db}", file=sys.stderr)
+        db_file = args.db
+    if not db_file.exists():
+        print(f"no database at {db_file}", file=sys.stderr)
         return 2
 
     if args.revert:
-        return revert(args.revert, db)
+        return revert(args.revert, db_file)
 
     if args.report:
-        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        conn = db.connect(f"file:{db_file}?mode=ro", uri=True)
         try:
             report = scan(conn)
         finally:
@@ -335,7 +335,7 @@ def main() -> int:
         return 0
 
     args.ledger.parent.mkdir(parents=True, exist_ok=True)
-    return apply_migration(db, apply=args.apply, sidecar=args.ledger)
+    return apply_migration(db_file, apply=args.apply, sidecar=args.ledger)
 
 
 if __name__ == "__main__":

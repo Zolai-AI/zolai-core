@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-import sqlite3
+from zolai.data import db
 import subprocess
 import uuid
 from contextlib import contextmanager
@@ -201,14 +201,14 @@ def now_iso() -> str:
 # ── connection / gates ───────────────────────────────────────────────────────
 
 
-def connect_ro(db: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+def connect_ro(db_path: Path) -> db.DBConnection:
+    conn = db.connect(f"file:{db_path}?mode=ro", uri=True)
     conn.execute("PRAGMA query_only=ON")
     return conn
 
 
-def connect_rw(db: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(db))
+def connect_rw(db_path: Path) -> db.DBConnection:
+    conn = db.connect(str(db_path))
     conn.isolation_level = None  # explicit transaction control
     conn.execute("PRAGMA locking_mode=EXCLUSIVE")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -216,7 +216,7 @@ def connect_rw(db: Path) -> sqlite3.Connection:
 
 
 @contextmanager
-def write_batch(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+def write_batch(conn: db.DBConnection) -> Iterator[db.DBConnection]:
     """One atomic batch: BEGIN IMMEDIATE … COMMIT (rollback on any error)."""
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -260,20 +260,20 @@ def require_fresh_backup(db: Path, backup_dir: Path = BACKUP_DIR, max_age_s: int
 # ── count / drift helpers ────────────────────────────────────────────────────
 
 
-def scalar(conn: sqlite3.Connection, sql: str, params: tuple = ()) -> Any:
+def scalar(conn: db.DBConnection, sql: str, params: tuple = ()) -> Any:
     row = conn.execute(sql, params).fetchone()
     return row[0] if row else None
 
 
-def count(conn: sqlite3.Connection, table: str) -> int:
+def count(conn: db.DBConnection, table: str) -> int:
     return int(scalar(conn, f'SELECT COUNT(*) FROM "{table}"') or 0)
 
 
-def table_exists(conn: sqlite3.Connection, table: str) -> bool:
+def table_exists(conn: db.DBConnection, table: str) -> bool:
     return bool(scalar(conn, "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?", (table,)))
 
 
-def index_exists(conn: sqlite3.Connection, name: str) -> bool:
+def index_exists(conn: db.DBConnection, name: str) -> bool:
     return bool(scalar(conn, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name=?", (name,)))
 
 
@@ -289,7 +289,7 @@ def assert_eq(label: str, actual: int, want: int) -> None:
         raise R2AStop(f"{label}: expected {want:,}, got {actual:,}")
 
 
-def index_columns(conn: sqlite3.Connection, name: str) -> list[str]:
+def index_columns(conn: db.DBConnection, name: str) -> list[str]:
     """Parsed column list of a CREATE INDEX statement (covers prefix checks)."""
     sql = scalar(conn, "SELECT sql FROM sqlite_master WHERE type='index' AND name=?", (name,))
     if not sql:
@@ -298,14 +298,14 @@ def index_columns(conn: sqlite3.Connection, name: str) -> list[str]:
     return [part.strip().split()[0].strip('"').lower() for part in inner.split(",")]
 
 
-def prefix_covered(conn: sqlite3.Connection, drop_idx: str, keep_idx: str) -> bool:
+def prefix_covered(conn: db.DBConnection, drop_idx: str, keep_idx: str) -> bool:
     """True when keep_idx's columns start with drop_idx's columns (unique-prefix cover)."""
     drop_cols = index_columns(conn, drop_idx)
     keep_cols = index_columns(conn, keep_idx)
     return keep_cols[: len(drop_cols)] == drop_cols
 
 
-def data_columns(conn: sqlite3.Connection, table: str) -> list[str]:
+def data_columns(conn: db.DBConnection, table: str) -> list[str]:
     rows = conn.execute(f'PRAGMA table_info("{table}")').fetchall()
     return [r[1] for r in rows if r[1].lower() not in NON_DATA_COLS]
 
@@ -319,7 +319,7 @@ def articles_content_hash(content: str) -> str:
     return digest.encode("utf-8").hex()
 
 
-def backfill_content_hash(conn: sqlite3.Connection, table: str = "articles") -> int:
+def backfill_content_hash(conn: db.DBConnection, table: str = "articles") -> int:
     """Backfill ``content_hash`` for NULL rows (idempotent; content-derived, safe)."""
     rows = conn.execute(
         f"SELECT id, content FROM {table} WHERE content_hash IS NULL AND content IS NOT NULL"
@@ -333,7 +333,7 @@ def backfill_content_hash(conn: sqlite3.Connection, table: str = "articles") -> 
 
 
 def log_batch(
-    conn: sqlite3.Connection,
+    conn: db.DBConnection,
     *,
     item: str,
     table: str,

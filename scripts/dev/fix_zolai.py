@@ -1,5 +1,6 @@
 import os
 import re
+from pathlib import Path
 
 # Replacements to perform (Case-Insensitive for matching)
 # Rule IDs: PART_01 (uh hi), PUNC_01 (na'ng), PART_05 (nading), PART_02 (nasep), PART_03 (leitung), PART_04 (vantung), NEG_01 (kei leh), STEM_01 (nominalization)
@@ -39,16 +40,16 @@ def perform_fixes(line):
     # Skip headers
     if trimmed.startswith('#'):
         return line
-    
+
     # Skip lines explicitly labeled as errors
     if any(kw in line for kw in SKIP_KEYWORDS):
         return line
-        
+
     # Handle tables or comparison lines specifically
     # If a line has both an error and a correction (e.g. `lei tung` -> `leitung`)
     # we only want to fix the "correct" side if it's already identified.
     # But usually, we want to fix ALL instances in a "Correct" column.
-    
+
     if '|' in line:
         # Table row: fix each cell individually unless it looks like an error cell
         cells = line.split('|')
@@ -59,22 +60,22 @@ def perform_fixes(line):
             else:
                 new_cells.append(perform_fixes_on_text(cell))
         return '|'.join(new_cells)
-    
+
     if '→' in line or '->' in line:
         separator = '→' if '→' in line else '->'
         parts = line.split(separator, 1)
         # Fix the second part (the target/result)
         parts[1] = perform_fixes_on_text(parts[1])
         return separator.join(parts)
-    
+
     return perform_fixes_on_text(line)
 
 def process_file(file_path):
     with open(file_path, 'r', encoding='utf-8') as f:
         lines = f.readlines()
-    
+
     new_lines = [perform_fixes(line) for line in lines]
-    
+
     if lines != new_lines:
         with open(file_path, 'w', encoding='utf-8') as f:
             f.writelines(new_lines)
@@ -87,7 +88,7 @@ def main():
     for target in TARGET_DIRS:
         dir_path = os.path.join(root, target)
         if not os.path.exists(dir_path): continue
-        
+
         for dirpath, _, filenames in os.walk(dir_path):
             for filename in filenames:
                 if filename.endswith('.md'):

@@ -912,6 +912,11 @@ class _FakeConn:
     def cursor(self) -> _FakeCursor:
         return self._cursor
 
+    def execute(self, *_args: Any, **_kwargs: Any) -> _FakeCursor:
+        # The desktop repository reads through the generic layer's
+        # conn.execute(sql, params) surface; the canned cursor serves both.
+        return self._cursor
+
     def close(self) -> None:
         pass
 

@@ -399,6 +399,7 @@ def run(dry_run: bool, only: str | None = None) -> list[dict[str, int]]:
     Returns per-source gap/inserted summaries.
     """
     engine = create_engine(f"sqlite:///{db_path()}", echo=False)
+    # sqlite-only: this ingest CLI targets a local file store directly, so
     # PRAGMA tuning for concurrent access parity with the rest of the stack.
     with engine.connect() as conn:
         conn.execute(text("PRAGMA busy_timeout=30000"))

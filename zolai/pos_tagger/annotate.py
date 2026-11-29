@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import sqlite3
+from .. data import db
 from pathlib import Path
 from typing import Any
 
@@ -55,13 +55,12 @@ MORPH_FEATURES = {
 
 def get_db_connection():
     """Get SQLite connection to the canonical database (``ZOLAI_DB_PATH``-aware)."""
-    return sqlite3.connect(str(config.paths.db))
+    return db.connect(str(config.paths.db))
 
 
 def load_sentences(limit: int = 1000) -> list[dict[str, Any]]:
     """Load sentences from bible_verses and dictionary examples."""
     conn = get_db_connection()
-    conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
     sentences = []

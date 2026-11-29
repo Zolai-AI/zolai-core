@@ -292,15 +292,9 @@ def _id_column(table: str) -> str:
 
 
 def _table_present(conn: Any, table: str) -> bool:
-    from sqlalchemy import text
+    from ...data import db as _db
 
-    return (
-        conn.execute(
-            text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:t"),
-            {"t": table},
-        ).first()
-        is not None
-    )
+    return _db.sa_table_exists(conn, table)
 
 
 def _stale_count(table: str, budget: int = 100_000) -> int | None:

@@ -1,7 +1,7 @@
 """
 Add version tracking columns to existing tables for JSONL import pipeline.
 """
-import sqlite3
+from .. data import db
 
 from zolai.config import config
 
@@ -39,20 +39,18 @@ TABLES_TO_UPDATE = [
 ]
 
 def add_version_columns():
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     cur = conn.cursor()
 
     for table in TABLES_TO_UPDATE:
         try:
             # Check if table exists
-            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,))
-            if not cur.fetchone():
+            if not db.table_exists(conn, table):
                 print(f"Skipping {table} - does not exist")
                 continue
 
             # Check if columns already exist
-            cur.execute(f"PRAGMA table_info({table})")
-            cols = [row[1] for row in cur.fetchall()]
+            cols = db.table_columns(conn, table)
 
             columns_to_add = []
             if "import_batch_id" not in cols:
@@ -68,7 +66,7 @@ def add_version_columns():
                 try:
                     cur.execute(f'ALTER TABLE "{table}" ADD COLUMN {col_name} {col_type}')
                     print(f"Added {col_name} to {table}")
-                except sqlite3.OperationalError as e:
+                except db.OperationalError as e:
                     if "duplicate column name" not in str(e).lower():
                         print(f"Error adding {col_name} to {table}: {e}")
 
@@ -77,7 +75,7 @@ def add_version_columns():
                 try:
                     cur.execute(f'CREATE INDEX IF NOT EXISTS idx_{table}_batch ON "{table}"(import_batch_id)')
                     print(f"Created index on import_batch_id for {table}")
-                except sqlite3.OperationalError:
+                except db.OperationalError:
                     pass
 
         except Exception as e:

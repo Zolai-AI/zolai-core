@@ -3,7 +3,7 @@
 
 Checks: row counts, key uniqueness (where applicable), NULL checks, index existence.
 """
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 
@@ -43,7 +43,7 @@ DERIVED_TABLES = [
 ]
 
 
-def validate_table(cur: sqlite3.Cursor, v2: str, source: str, key: str, desc: str) -> dict:
+def validate_table(cur: db.DBCursor, v2: str, source: str, key: str, desc: str) -> dict:
     """Validate one table. Returns result dict."""
     r: dict = {
         "v2": v2,
@@ -134,7 +134,7 @@ def validate_table(cur: sqlite3.Cursor, v2: str, source: str, key: str, desc: st
     return r
 
 
-def check_indexes(cur: sqlite3.Cursor) -> dict:
+def check_indexes(cur: db.DBCursor) -> dict:
     """Check that expected indexes exist on _v2 tables."""
     result: dict = {"total": 0, "tables_with_indexes": 0, "indexes": []}
     rows = cur.execute("""
@@ -156,7 +156,7 @@ def main() -> int:
         print(f"❌ Database not found: {DB}")
         return 1
 
-    conn = sqlite3.connect(str(DB))
+    conn = db.connect(str(DB))
     cur = conn.cursor()
 
     all_tables = CORE_TABLES + DERIVED_TABLES

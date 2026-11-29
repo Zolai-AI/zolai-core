@@ -143,7 +143,7 @@ _CASES = [
     pytest.param(
         "/api/v1/predictions/health",
         {},
-        {"status", "tables_loaded", "unigram_count", "bigram_count", "mode"},
+        {"status", "tables_loaded", "unigram_count", "bigram_count", "trigram_count", "mode"},
         id="predictions-health",
     ),
     pytest.param(

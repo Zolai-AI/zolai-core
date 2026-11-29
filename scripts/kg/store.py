@@ -12,7 +12,7 @@ an edge.
 from __future__ import annotations
 
 import json
-import sqlite3
+from zolai.data import db
 from pathlib import Path
 
 from zolai.config import config
@@ -23,20 +23,20 @@ from zolai.shared.clock import SQL_NOW
 SOURCE = "kg-extract"
 
 
-def connect(db_path: str | Path | None = None) -> sqlite3.Connection:
+def connect(db_path: str | Path | None = None) -> db.DBConnection:
     """Open the canonical DB (or an explicit path, for tests).
 
     ``busy_timeout`` rather than an exclusive lock: the learning cycle and the
     RAG build write to this same file and each waits up to 60 s for the lock.
     """
-    conn = sqlite3.connect(str(db_path or config.paths.db), timeout=60.0)
+    conn = db.connect(str(db_path or config.paths.db), timeout=60.0)
     conn.execute("PRAGMA busy_timeout = 60000")
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
 def upsert_node(
-    conn: sqlite3.Connection,
+    conn: db.DBConnection,
     *,
     label: str,
     node_type: str = "entity",
@@ -70,7 +70,7 @@ def upsert_node(
 
 
 def upsert_edge(
-    conn: sqlite3.Connection,
+    conn: db.DBConnection,
     *,
     source_row: int,
     target_row: int,

@@ -2,6 +2,7 @@
 
 **Generated:** 2026-09-13 22:15
 
+**Last reviewed:** 2026-11-25 (workspace plan refresh; verify statuses against current repo evidence before execution)
 ## Overview
 
 Safe, incremental migration phases to consolidate the database from 74 tables to ~33 tables, with zero downtime and full rollback capability.
@@ -121,15 +122,15 @@ ALTER TABLE bible_verses_enhanced_archived RENAME TO bible_verses_enhanced;
 ```sql
 -- Create dictionary FTS
 CREATE VIRTUAL TABLE dictionary_fts USING fts5(
-    zolai, english, 
-    content='dictionary', 
+    zolai, english,
+    content='dictionary',
     content_rowid='id'
 );
 
 -- Create Bible FTS
 CREATE VIRTUAL TABLE bible_fts USING fts5(
-    zo_tdb77, zo_tedim2010, en_kJV, 
-    content='bible_verses', 
+    zo_tdb77, zo_tedim2010, en_kJV,
+    content='bible_verses',
     content_rowid='id'
 );
 
@@ -139,12 +140,12 @@ INSERT INTO bible_fts(bible_fts) VALUES('rebuild');
 
 -- Add auto-sync triggers
 CREATE TRIGGER dictionary_ai AFTER INSERT ON dictionary BEGIN
-    INSERT INTO dictionary_fts(rowid, zolai, english) 
+    INSERT INTO dictionary_fts(rowid, zolai, english)
     VALUES (new.id, new.zolai, new.english);
 END;
 
 CREATE TRIGGER dictionary_ad AFTER DELETE ON dictionary BEGIN
-    INSERT INTO dictionary_fts(dictionary_fts, rowid, zolai, english) 
+    INSERT INTO dictionary_fts(dictionary_fts, rowid, zolai, english)
     VALUES ('delete', old.id, old.zolai, old.english);
 END;
 ```

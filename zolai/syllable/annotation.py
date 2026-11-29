@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
+from .. data import db
 import sys
 from collections import defaultdict
 from dataclasses import asdict, dataclass
@@ -103,8 +103,7 @@ class SyllableAnnotator:
     def _get_syllable_data_words(self, max_syllables: int, limit_per_count: int) -> list[dict]:
         """Get words from syllable_data table, stratified by syllable count."""
         results = []
-        with sqlite3.connect(self.db_path) as conn:
-            conn.row_factory = sqlite3.Row
+        with db.connect(self.db_path) as conn:
             for count in range(1, max_syllables + 1):
                 cursor = conn.execute("""
                     SELECT word, syllables, syllable_count, source_table as source
@@ -148,8 +147,7 @@ class SyllableAnnotator:
         }
 
         # First get candidate words with their source priority
-        with sqlite3.connect(self.db_path) as conn:
-            conn.row_factory = sqlite3.Row
+        with db.connect(self.db_path) as conn:
             cursor = conn.execute("""
                 SELECT zolai as word, pos, source
                 FROM dictionary

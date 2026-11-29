@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 
@@ -155,13 +155,13 @@ def stem(word: str, known: set[str]) -> str | None:
 
 # ── DB helpers ────────────────────────────────────────────────────────────────
 
-def db_headwords(conn: sqlite3.Connection) -> set[str]:
+def db_headwords(conn: db.DBConnection) -> set[str]:
     cur = conn.cursor()
     cur.execute("SELECT LOWER(TRIM(headword)) FROM entries WHERE headword != ''")
     return {r[0] for r in cur.fetchall()}
 
 
-def db_insert(entry: dict, conn: sqlite3.Connection) -> bool:
+def db_insert(entry: dict, conn: db.DBConnection) -> bool:
     cur = conn.cursor()
     hw = entry["zolai"].strip()
     cur.execute("SELECT id FROM entries WHERE LOWER(headword)=?", (hw.lower(),))
@@ -256,7 +256,7 @@ def process_book(
     all_known: set[str],
     versions: dict[str, dict[str, str]],
     parallel_en: dict[str, str],
-    conn: sqlite3.Connection,
+    conn: db.DBConnection,
     audit_only: bool = False,
 ) -> dict:
     tb77 = versions["tb77"]
@@ -444,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     parallel_en = load_parallel_en()
     print(f"{len(parallel_en):,} verses")
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     all_known = set(dictionary.keys()) | db_headwords(conn)
     print(f"Total known: {len(all_known):,}")
 

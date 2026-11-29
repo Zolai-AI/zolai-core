@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
+from zolai.data import db
 import sys
 from collections import defaultdict
 from datetime import datetime
@@ -33,9 +33,9 @@ def load_checkpoint() -> dict:
             return json.load(f)
     return {"cycle": 1, "source": "", "progress": 0}
 
-def init_db() -> sqlite3.Connection:
+def init_db() -> db.DBConnection:
     """Initialize database with learning metrics"""
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS entries (
             id TEXT PRIMARY KEY,
@@ -103,7 +103,7 @@ def extract_zo_patterns(text: str) -> list[str]:
     patterns = re.findall(r"\b[a-z']+\b", text.lower())
     return [p for p in patterns if 2 < len(p) < 20 and p.count("'") <= 1]
 
-def learn_from_zo_text(conn: sqlite3.Connection, text: str, source: str, cycle: int, dictionary: dict) -> int:
+def learn_from_zo_text(conn: db.DBConnection, text: str, source: str, cycle: int, dictionary: dict) -> int:
     """Learn from Zolai text by extracting patterns and finding context"""
     cursor = conn.cursor()
     learned = 0
@@ -168,7 +168,7 @@ def learn_from_zo_text(conn: sqlite3.Connection, text: str, source: str, cycle: 
     conn.commit()
     return learned
 
-def extract_zomidictionary(conn: sqlite3.Connection, cycle: int, dictionary: dict) -> int:
+def extract_zomidictionary(conn: db.DBConnection, cycle: int, dictionary: dict) -> int:
     """Extract from ZomiDictionary with flexible parsing"""
     zomi_file = PROJECT_ROOT / "data" / "raw" / "zomidictionary_export.jsonl"
 
@@ -213,7 +213,7 @@ def extract_zomidictionary(conn: sqlite3.Connection, cycle: int, dictionary: dic
     log_msg(f"[Cycle {cycle}] Learned {learned} from ZomiDictionary")
     return learned
 
-def extract_bible_texts(conn: sqlite3.Connection, cycle: int, dictionary: dict) -> int:
+def extract_bible_texts(conn: db.DBConnection, cycle: int, dictionary: dict) -> int:
     """Extract from Bible texts by learning Zolai patterns"""
     bible_dir = PROJECT_ROOT / "data" / "master" / "sources"
 
@@ -241,7 +241,7 @@ def extract_bible_texts(conn: sqlite3.Connection, cycle: int, dictionary: dict) 
     log_msg(f"[Cycle {cycle}] Learned {learned} from Bible texts")
     return learned
 
-def extract_resources(conn: sqlite3.Connection, cycle: int, dictionary: dict) -> int:
+def extract_resources(conn: db.DBConnection, cycle: int, dictionary: dict) -> int:
     """Extract from all available resources"""
     learned = 0
 
@@ -274,7 +274,7 @@ def extract_resources(conn: sqlite3.Connection, cycle: int, dictionary: dict) ->
 
     return learned
 
-def calculate_metrics(conn: sqlite3.Connection, cycle: int, source: str, found: int, learned: int) -> dict:
+def calculate_metrics(conn: db.DBConnection, cycle: int, source: str, found: int, learned: int) -> dict:
     """Calculate learning metrics"""
     cursor = conn.cursor()
 

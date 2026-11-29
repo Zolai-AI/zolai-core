@@ -5,7 +5,7 @@ Strategy: keep the most-complete row per business key.
 Non-destructive: DELETE only duplicates, no schema changes here.
 Run add_unique_constraints.sql AFTER this to enforce uniqueness.
 """
-import sqlite3
+from zolai.data import db
 import sys
 from pathlib import Path
 
@@ -23,7 +23,7 @@ TABLES = [
 ]
 
 
-def _build_completeness_expr(cur: sqlite3.Cursor, table: str) -> str:
+def _build_completeness_expr(cur: db.DBCursor, table: str) -> str:
     """Build an expression counting non-NULL/non-empty TEXT columns (no SUM wrapper)."""
     cols = cur.execute(f"PRAGMA table_info([{table}])").fetchall()
     # Skip id, version, created_at, updated_at, content_hash — not "data" columns
@@ -38,7 +38,7 @@ def _build_completeness_expr(cur: sqlite3.Cursor, table: str) -> str:
 
 
 def dedup_table(
-    conn: sqlite3.Connection, table: str, key_col: str, strategy: str
+    conn: db.DBConnection, table: str, key_col: str, strategy: str
 ) -> tuple[int, int]:
     """Deduplicate table by business key. Returns (before, after)."""
     cur = conn.cursor()
@@ -78,7 +78,7 @@ def main() -> int:
         print(f"Database not found: {DB}")
         return 1
 
-    conn = sqlite3.connect(str(DB))
+    conn = db.connect(str(DB))
     print("Phase 2C: Deduplication")
     print("=" * 50)
     print(f"Database: {DB}\n")

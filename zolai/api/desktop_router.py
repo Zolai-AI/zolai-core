@@ -8,6 +8,7 @@ import sys
 from fastapi import APIRouter, Depends, Query
 
 from ..config import config
+from ..data.repositories import get_repository
 from .auth import require_scope
 from .errors import internal_error_envelope
 
@@ -80,19 +81,20 @@ def run_script(name: str, *args: str, timeout: int = 120):
         return {"error": detail["message"]}
 
 def get_db():
-    """Get SQLite connection to the canonical DB."""
-    import sqlite3
+    """Get a connection to the canonical DB via the generic data layer."""
+    from ..data import db
+
     db_path = config.paths.zolai_db
-    return sqlite3.connect(str(db_path), timeout=5)
+    return db.connect(db_path, timeout=5)
 
 def serialize_row(row):
     """Serialize a database row."""
     return [str(c) if c is not None else "" for c in row]
 
-def rows_to_dicts(cursor, rows):
-    """Convert rows to list of dicts."""
-    cols = [d[0] for d in cursor.description]
-    return [dict(zip(cols, row)) for row in rows]
+def _desktop_repo():
+    """Desktop workbench repository; ``get_db`` stays the single connection seam
+    (error-envelope tests and the offload probe patch it)."""
+    return get_repository("desktop", connector=get_db)
 
 
 # ═══════════════════════════════════════════
@@ -103,22 +105,10 @@ def rows_to_dicts(cursor, rows):
 def db_tables():
     """List all database tables with row counts."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-        tables = [r[0] for r in cur.fetchall() if r[0] != 'sqlite_sequence']
-        result = []
-        for t in tables:
-            cur.execute(f"SELECT COUNT(*) FROM [{t}]")
-            count = cur.fetchone()[0]
-            result.append({"table": t, "rows": count})
-        cur.close()
-        conn.close()
+        counts = _desktop_repo().table_counts()
+        result = [{"table": t, "rows": c} for t, c in counts.items()]
         return {"tables": result, "total": len(result)}
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -128,24 +118,18 @@ def db_tables():
         )
         return {"error": detail["message"]}
 
+
 @router.get("/query")
 def db_query(sql: str = Query(...)):
-    """Run a SQL query (SELECT only)."""
+    """Run a SQL query (SELECT only) through the desktop repository."""
     try:
-        if not sql.strip().upper().startswith("SELECT"):
-            return {"error": "Only SELECT queries allowed"}
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute(sql)
-        rows = cur.fetchall()
-        cols = [d[0] for d in cur.description]
-        cur.close()
-        conn.close()
-        return {"columns": cols, "rows": [serialize_row(r) for r in rows], "count": len(rows)}
+        data = _desktop_repo().select_query(sql)
+        return {
+            "columns": data["columns"],
+            "rows": [serialize_row(r) for r in data["rows"]],
+            "count": data["count"],
+        }
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -155,69 +139,37 @@ def db_query(sql: str = Query(...)):
         )
         return {"error": detail["message"]}
 
+
 @router.get("/stats")
 def db_stats():
     """Get database statistics (dashboard shape)."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-        tables = [r[0] for r in cur.fetchall() if r[0] != 'sqlite_sequence']
-
-        def n(name: str) -> int:
-            try:
-                cur.execute(f"SELECT COUNT(*) FROM [{name}]")
-                return cur.fetchone()[0]
-            except Exception:
-                return 0
-
-        result = {}
-        total = 0
-        for t in tables:
-            c = n(t)
-            result[t] = c
-            total += c
-
-        # Capture specific counts before touching pragma (avoids cursor issues)
-        dict_total = n("dictionary")
-        my_count = 0
-        try:
-            cur.execute(
-                "SELECT COUNT(*) FROM dictionary WHERE myanmar IS NOT NULL AND myanmar != ''"
-            )
-            my_count = cur.fetchone()[0]
-        except Exception:
-            my_count = 0
+        repo = _desktop_repo()
+        counts = repo.table_counts()
+        total = sum(counts.values())
+        dict_total, my_count = repo.dictionary_coverage()
         pct = round(my_count / dict_total * 100, 1) if dict_total else 0.0
-
-        # DB size — pragma query can contaminate cursor, so do it LAST
-        cur.execute("SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()")
-        size_bytes = cur.fetchone()[0]
-        cur.close()
-        conn.close()
+        size_bytes = repo.database_size_bytes() or 0
         return {
-            "total_tables": len(tables),
+            "total_tables": len(counts),
             "total_rows": total,
             "database_size_mb": round(size_bytes / 1024 / 1024, 1),
-            "dictionary": {"total": result.get("dictionary", 0), "coverage_myanmar_pct": pct},
-            "bible": {"total_verses": result.get("bible_verses", 0)},
+            "dictionary": {"total": counts.get("dictionary", 0), "coverage_myanmar_pct": pct},
+            "bible": {"total_verses": counts.get("bible_verses", 0)},
             "training": {
-                "translation_pairs": result.get("translations", 0),
-                "training_exercises": result.get("training_exercises", 0),
-                "vocabulary_entries": result.get("vocab", 0),
-                "phrases": result.get("phrases", 0),
-                "grammar_patterns": result.get("grammar_patterns", 0),
-                "proverbs": result.get("proverbs", 0),
-                "word_alignments": result.get("word_alignments", 0),
-                "word_usage_profiles": result.get("word_usage", 0),
+                "translation_pairs": counts.get("translations", 0),
+                "training_exercises": counts.get("training_exercises", 0),
+                "vocabulary_entries": counts.get("vocab", 0),
+                "phrases": counts.get("phrases", 0),
+                "grammar_patterns": counts.get("grammar_patterns", 0),
+                "proverbs": counts.get("proverbs", 0),
+                "word_alignments": counts.get("word_alignments", 0),
+                "word_usage_profiles": counts.get("word_usage", 0),
             },
-            "provenance": {"audit_log_entries": result.get("data_audit_log", 0)},
-            "table_details": result,
+            "provenance": {"audit_log_entries": counts.get("data_audit_log", 0)},
+            "table_details": counts,
         }
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -238,52 +190,10 @@ def table_data(
 ):
     """Get paginated rows from any table with optional sorting."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-
-        # Validate table exists
-        cur.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-            (table,),
+        return _desktop_repo().table_page(
+            table, page=page, page_size=page_size, sort_by=sort_by, sort_dir=sort_dir
         )
-        if not cur.fetchone():
-            cur.close()
-            conn.close()
-            return {"error": f"Table not found: {table}"}
-
-        # Total rows
-        cur.execute(f"SELECT COUNT(*) FROM [{table}]")
-        total_rows = cur.fetchone()[0]
-        total_pages = max(1, (total_rows + page_size - 1) // page_size)
-        page = max(1, min(page, total_pages))
-
-        # Build query
-        offset = (page - 1) * page_size
-        sql = f"SELECT * FROM [{table}]"
-        if sort_by:
-            direction = "DESC" if sort_dir.lower() == "desc" else "ASC"
-            sql += f" ORDER BY [{sort_by}] {direction}"
-        sql += " LIMIT ? OFFSET ?"
-
-        cur.execute(sql, (page_size, offset))
-        rows = cur.fetchall()
-        cols = [d[0] for d in cur.description]
-
-        cur.close()
-        conn.close()
-        return {
-            "table": table,
-            "columns": cols,
-            "rows": [dict(zip(cols, r)) for r in rows],
-            "total_rows": total_rows,
-            "page": page,
-            "page_size": page_size,
-            "total_pages": total_pages,
-        }
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -296,42 +206,10 @@ def table_data(
 
 @router.get("/table-schema")
 def table_schema(table: str = Query(...)):
-    """Get column schema for a table via PRAGMA table_info."""
+    """Get column schema for a table (live schema via the desktop repository)."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-
-        # Validate table exists
-        cur.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-            (table,),
-        )
-        if not cur.fetchone():
-            cur.close()
-            conn.close()
-            return {"error": f"Table not found: {table}"}
-
-        cur.execute(f"PRAGMA table_info([{table}])")
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
-
-        columns = []
-        for r in rows:
-            columns.append({
-                "cid": r[0],
-                "name": r[1],
-                "type": r[2],
-                "notnull": bool(r[3]),
-                "default_value": r[4],
-                "pk": bool(r[5]),
-            })
-
-        return {"table": table, "columns": columns}
+        return _desktop_repo().table_schema(table)
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -341,79 +219,17 @@ def table_schema(table: str = Query(...)):
         )
         return {"error": detail["message"]}
 
-
 # ═══════════════════════════════════════════
 # DICTIONARY TOOLS
 # ═══════════════════════════════════════════
+
 
 @router.get("/dict/browse")
 def dict_browse(limit: int = 50, offset: int = 0, q: str = None, clean: bool = False):
     """Browse dictionary entries with pagination, optional letter filter, and clean filter."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-
-        # Build WHERE clause for clean filter
-        clean_where = ""
-        if clean:
-            clean_where = "WHERE zolai NOT LIKE '-%' AND zolai NOT LIKE '%-%' AND english NOT GLOB '*[0-9]*' AND myanmar IS NOT NULL AND myanmar != ''"
-
-        if q:
-            # Letter filter - search for entries starting with the letter
-            if clean:
-                cur.execute(
-                    f"SELECT zolai, english, myanmar, pos, source FROM dictionary "
-                    f"{clean_where} AND zolai LIKE ? ORDER BY zolai LIMIT ? OFFSET ?",
-                    (f"{q}%", limit, offset),
-                )
-            else:
-                cur.execute(
-                    "SELECT zolai, english, myanmar, pos, source FROM dictionary "
-                    "WHERE zolai LIKE ? ORDER BY zolai LIMIT ? OFFSET ?",
-                    (f"{q}%", limit, offset),
-                )
-        else:
-            if clean:
-                cur.execute(
-                    f"SELECT zolai, english, myanmar, pos, source FROM dictionary "
-                    f"{clean_where} ORDER BY zolai LIMIT ? OFFSET ?",
-                    (limit, offset),
-                )
-            else:
-                cur.execute(
-                    "SELECT zolai, english, myanmar, pos, source FROM dictionary "
-                    "ORDER BY zolai LIMIT ? OFFSET ?",
-                    (limit, offset),
-                )
-
-        rows = cur.fetchall()
-        cols = [d[0] for d in cur.description]
-
-        # Get total count for pagination
-        if q:
-            if clean:
-                cur.execute(f"SELECT COUNT(*) FROM dictionary {clean_where} AND zolai LIKE ?", (f"{q}%",))
-            else:
-                cur.execute("SELECT COUNT(*) FROM dictionary WHERE zolai LIKE ?", (f"{q}%",))
-        else:
-            if clean:
-                cur.execute(f"SELECT COUNT(*) FROM dictionary {clean_where}")
-            else:
-                cur.execute("SELECT COUNT(*) FROM dictionary")
-        total = cur.fetchone()[0]
-
-        cur.close()
-        conn.close()
-        return {
-            "results": [dict(zip(cols, r)) for r in rows],
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-        }
+        return _desktop_repo().browse_dictionary(limit=limit, offset=offset, q=q, clean=clean)
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -423,27 +239,13 @@ def dict_browse(limit: int = 50, offset: int = 0, q: str = None, clean: bool = F
         )
         return {"error": detail["message"]}
 
+
 @ router.get("/dict/stats")
 def dict_stats():
     """Get dictionary statistics."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute("SELECT COUNT(*) FROM dictionary")
-        total = cur.fetchone()[0]
-        cur.execute("SELECT pos, COUNT(*) FROM dictionary GROUP BY pos ORDER BY COUNT(*) DESC LIMIT 10")
-        pos_counts = dict(cur.fetchall())
-        cur.execute("SELECT COUNT(*) FROM dictionary WHERE myanmar IS NOT NULL AND myanmar != ''")
-        my_count = cur.fetchone()[0]
-        cur.execute("SELECT COUNT(*) FROM dictionary WHERE english IS NOT NULL AND english != ''")
-        en_clean = cur.fetchone()[0]
-        cur.close()
-        conn.close()
-        return {"total": total, "with_myanmar": my_count, "with_english": en_clean, "pos_breakdown": pos_counts}
+        return _desktop_repo().dictionary_stats()
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -493,53 +295,16 @@ def bible_context_topics():
 # BIBLE NAVIGATION ENDPOINTS
 # ═══════════════════════════════════════════
 
-# Canonical Bible book order (66 books, GEN → REV)
-BIBLE_BOOK_ORDER = [
-    'GEN', 'EXO', 'LEV', 'NUM', 'DEU', 'JOS', 'JDG', 'RUT',
-    '1SA', '2SA', '1KI', '2KI', '1CH', '2CH', 'EZR', 'NEH',
-    'EST', 'JOB', 'PSA', 'PRO', 'ECC', 'SNG', 'ISA', 'JER',
-    'LAM', 'EZK', 'DAN', 'HOS', 'JOL', 'AMO', 'OBA', 'JON',
-    'MIC', 'NAM', 'HAB', 'ZEP', 'HAG', 'ZEC', 'MAL',
-    'MAT', 'MRK', 'LUK', 'JHN', 'ACT', 'ROM', '1CO', '2CO',
-    'GAL', 'EPH', 'PHP', 'COL', '1TH', '2TH', '1TI', '2TI',
-    'TIT', 'PHM', 'HEB', 'JAS', '1PE', '2PE', '1JN', '2JN',
-    '3JN', 'JUD', 'REV',
-]
-_BIBLE_ORDER_MAP = {abbr: i for i, abbr in enumerate(BIBLE_BOOK_ORDER)}
+
 
 
 @router.get("/bible/books")
 def bible_books():
     """List all Bible books with verse counts in canonical order."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute("""
-            SELECT book, book_name,
-                   COUNT(*) as verse_count,
-                   MIN(chapter) as min_chapter,
-                   MAX(chapter) as max_chapter
-            FROM bible_verses
-            GROUP BY book
-        """)
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
-        books = []
-        for r in rows:
-            books.append({
-                "abbr": r[0],
-                "name": r[1] or r[0],
-                "verses": r[2],
-                "min_chapter": r[3],
-                "max_chapter": r[4],
-            })
-        books.sort(key=lambda b: _BIBLE_ORDER_MAP.get(b["abbr"], 999))
+        books = _desktop_repo().bible_books()
         return {"books": books, "total": len(books)}
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -549,28 +314,14 @@ def bible_books():
         )
         return {"error": detail["message"]}
 
+
 @router.get("/bible/chapters")
 def bible_chapters(book: str = Query(...)):
     """List chapters for a Bible book with verse counts."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute("""
-            SELECT chapter, COUNT(*) as verse_count
-            FROM bible_verses
-            WHERE book = ?
-            GROUP BY chapter
-            ORDER BY chapter
-        """, (book,))
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
-        chapters = [{"chapter": r[0], "verses": r[1]} for r in rows]
+        chapters = _desktop_repo().bible_chapters(book)
         return {"book": book, "chapters": chapters, "total": len(chapters)}
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -579,6 +330,7 @@ def bible_chapters(book: str = Query(...)):
             message='The chapter list could not be read. Retry in a few seconds.',
         )
         return {"error": detail["message"]}
+
 
 @router.get("/bible/verses")
 def bible_verses(
@@ -593,45 +345,7 @@ def bible_verses(
     Optional verse_start/verse_end filter a range of verses within the chapter.
     """
     try:
-        conn = get_db()
-        cur = conn.cursor()
-
-        if verse_start is not None and verse_end is not None:
-            cur.execute("""
-                SELECT verse, zo_tdb77, zo_tedim2010, en_kJV, myanmar, book_name
-                FROM bible_verses
-                WHERE book = ? AND chapter = ? AND verse >= ? AND verse <= ?
-                ORDER BY verse
-            """, (book, chapter, verse_start, verse_end))
-        elif verse_start is not None:
-            cur.execute("""
-                SELECT verse, zo_tdb77, zo_tedim2010, en_kJV, myanmar, book_name
-                FROM bible_verses
-                WHERE book = ? AND chapter = ? AND verse >= ?
-                ORDER BY verse
-            """, (book, chapter, verse_start))
-        else:
-            cur.execute("""
-                SELECT verse, zo_tdb77, zo_tedim2010, en_kJV, myanmar, book_name
-                FROM bible_verses
-                WHERE book = ? AND chapter = ?
-                ORDER BY verse
-            """, (book, chapter))
-
-        rows = cur.fetchall()
-        cur.close()
-        conn.close()
-        verses = []
-        for r in rows:
-            v = {
-                "verse": r[0],
-                "zo_tdb77": r[1] or "",
-                "zo_tedim2010": r[2] or "",
-                "en_kJV": r[3] or "",
-                "myanmar": r[4] or "",
-                "book_name": r[5] or book,
-            }
-            verses.append(v)
+        verses = _desktop_repo().bible_verses(book, chapter, verse_start, verse_end)
         return {
             "book": book,
             "chapter": chapter,
@@ -640,9 +354,6 @@ def bible_verses(
             "total": len(verses),
         }
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -651,7 +362,6 @@ def bible_verses(
             message='The verses could not be read. Retry in a few seconds.',
         )
         return {"error": detail["message"]}
-
 
 # ═══════════════════════════════════════════
 # GEMINI TOOLS
@@ -667,31 +377,13 @@ def gemini_fill_my(limit: int = Query(50)):
     """Fill missing Myanmar translations."""
     return run_script("gemini_translate.py", "--fill-my", "--limit", str(limit))
 
+
 @router.get("/gemini/coverage")
 def gemini_coverage():
     """Check translation coverage from database."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute("SELECT COUNT(*) FROM dictionary")
-        total = cur.fetchone()[0]
-        cur.execute("SELECT COUNT(*) FROM dictionary WHERE english IS NOT NULL AND english != ''")
-        with_english = cur.fetchone()[0]
-        cur.execute("SELECT COUNT(*) FROM dictionary WHERE myanmar IS NOT NULL AND myanmar != ''")
-        with_myanmar = cur.fetchone()[0]
-        cur.close()
-        conn.close()
-        return {
-            "total": total,
-            "with_english": with_english,
-            "with_myanmar": with_myanmar,
-            "english_pct": round(with_english / total * 100, 1) if total else 0,
-            "myanmar_pct": round(with_myanmar / total * 100, 1) if total else 0,
-        }
+        return _desktop_repo().coverage_stats()
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -826,24 +518,15 @@ def zvs_forbidden():
 # PATTERN TOOLS
 # ═══════════════════════════════════════════
 
+
 @ router.get("/pattern/stats")
 def pattern_stats():
     """Get grammar pattern statistics from grammar_patterns table."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute("SELECT COUNT(*) FROM grammar_patterns")
-        total = cur.fetchone()[0]
-        cur.execute("SELECT function, COUNT(*) FROM grammar_patterns GROUP BY function ORDER BY COUNT(*) DESC")
-        by_function = dict(cur.fetchall())
-        cur.close()
-        conn.close()
+        total, by_function = _desktop_repo().pattern_stats()
         output = json.dumps({"total": total, "by_function": by_function}, indent=2)
         return {"output": output}
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -858,23 +541,10 @@ def pattern_stats():
 def pattern_learn(limit: int = Query(20)):
     """Get sample grammar patterns from grammar_patterns table."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT pattern_id, pattern, function, examples, frequency "
-            "FROM grammar_patterns ORDER BY frequency DESC LIMIT ?",
-            (limit,),
-        )
-        rows = cur.fetchall()
-        cols = [d[0] for d in cur.description]
-        cur.close()
-        conn.close()
-        output = json.dumps([dict(zip(cols, r)) for r in rows], indent=2, ensure_ascii=False)
+        rows = _desktop_repo().pattern_samples(limit)
+        output = json.dumps(rows, indent=2, ensure_ascii=False)
         return {"output": output}
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -884,10 +554,10 @@ def pattern_learn(limit: int = Query(20)):
         )
         return {"error": detail["message"]}
 
-
 # ═══════════════════════════════════════════
 # EXPORT TOOLS
 # ═══════════════════════════════════════════
+
 
 @ router.get("/export/{data_type}")
 def export_data(data_type: str, limit: int = Query(20)):
@@ -905,28 +575,10 @@ def export_data(data_type: str, limit: int = Query(20)):
         return {"error": f"Must be one of: {', '.join(table_map.keys())}"}
 
     try:
-        conn = get_db()
-        cur = conn.cursor()
-
-        # Total count
-        cur.execute(f"SELECT COUNT(*) FROM [{table}]")
-        total = cur.fetchone()[0]
-
-        # Sample rows
-        cur.execute(f"SELECT * FROM [{table}] LIMIT ?", (limit,))
-        rows = cur.fetchall()
-        cols = [d[0] for d in cur.description]
-        sample = [dict(zip(cols, r)) for r in rows]
-
-        cur.close()
-        conn.close()
-
+        total, sample = _desktop_repo().export_sample(table, limit)
         output = json.dumps({"table": table, "total": total, "sample": sample}, indent=2, ensure_ascii=False)
         return {"output": output}
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,
@@ -936,35 +588,18 @@ def export_data(data_type: str, limit: int = Query(20)):
         )
         return {"error": detail["message"]}
 
-
 # ═══════════════════════════════════════════
 # AUDIT TOOLS
 # ═══════════════════════════════════════════
+
 
 @ router.get("/audit/recent")
 def audit_recent(limit: int = Query(50)):
     """Get recent audit log entries from data_audit_log table."""
     try:
-        conn = get_db()
-        cur = conn.cursor()
-        cur.execute(
-            """
-            SELECT id, table_name, row_id, field, old_value, new_value, changed_at, reason
-            FROM data_audit_log
-            ORDER BY changed_at DESC
-            LIMIT ?
-            """,
-            (limit,),
-        )
-        rows = cur.fetchall()
-        cols = [d[0] for d in cur.description]
-        cur.close()
-        conn.close()
-        return {"results": [dict(zip(cols, r)) for r in rows]}
+        rows = _desktop_repo().audit_recent(limit)
+        return {"results": rows}
     except Exception as e:
-        # The desktop UI reads {"error": <text>}; keep that exact shape and
-        # swap only the message value. The raw exception + traceback go to the
-        # log via internal_error_envelope (zolai/api/errors.py).
         detail = internal_error_envelope(
             e,
             logger=logger,

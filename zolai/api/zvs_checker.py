@@ -1,18 +1,21 @@
 """
 ZVS 2018 Compliance Checker for AI Responses.
 
-Blocks forbidden forms and suggests corrections.
+Blocks deprecated Zolai forms and dialect intrusions, and suggests corrections.
 """
 import re
 from typing import Optional
 
-# Forbidden forms mapping (ZVS 2018)
+# Non-compliant forms mapping (ZVS 2018)
+# - Deprecated Zolai orthography -> modern Zolai
+# - cu/cun are Hakha/Lai dialect forms, not Zolai words; flag and suggest `tua`
 FORBIDDEN_FORMS = {
     'pathian': 'pasian',
     'ram': 'gam',
     'fapa': 'tapa',
     'bawipa': 'topa',
     'siangpahrang': 'kumpipa',
+    # cu/cun: other-dialect intrusion (not Zolai)
     'cu': 'tua',
     'cun': 'tua',
     'suah': 'suahtakna',
@@ -20,10 +23,11 @@ FORBIDDEN_FORMS = {
     'nunnak': 'nuntakna',
 }
 
-# Historical exceptions (allowed in quotes)
+# Historical exceptions (allowed in quotes) — old Zolai orthography may appear
+# in scripture/history quotes. cu/cun are NOT Zolai historical forms; they are
+# other-dialect intrusions and must not be exempted.
 HISTORICAL_EXCEPTIONS = [
     'pathian', 'bawipa', 'siangpahrang', 'fapa',
-    'zalenna', 'cun', 'cu'
 ]
 
 class ZVSComplianceChecker:

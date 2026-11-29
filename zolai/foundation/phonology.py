@@ -12,7 +12,7 @@ Reference: data/syllable_data table, zolai-wiki tone sandhi rules.
 from __future__ import annotations
 
 import logging
-import sqlite3
+from .. data import db
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -117,9 +117,8 @@ class PhonologicalAnalyzer:
     def __init__(self) -> None:
         self._db_path = config.paths.zolai_db
 
-    def _get_connection(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self._db_path))
-        conn.row_factory = sqlite3.Row
+    def _get_connection(self) -> db.DBConnection:
+        conn = db.connect(str(self._db_path))
         return conn
 
     # ── Syllable validation ───────────────────────────────────────────────
@@ -379,3 +378,110 @@ def get_phonological_analyzer() -> PhonologicalAnalyzer:
     if _phonology is None:
         _phonology = PhonologicalAnalyzer()
     return _phonology
+
+
+# ---------------------------------------------------------------------------
+# IPA / Phonetics mapping (canonical)
+# Reference: zolai-wiki/linguistics/phonetics_ipa.md
+# ---------------------------------------------------------------------------
+
+DIGRAPHS: tuple[str, ...] = ("ng", "ph", "th", "kh", "ch", "hs", "hl", "hm", "hn")
+
+GRAPHEME_TO_IPA: dict[str, str] = {
+    # Digraphs
+    "ng": "ŋ",
+    "ph": "pʰ",
+    "th": "tʰ",
+    "kh": "kʰ",
+    "ch": "t͡ʃʰ",
+    "hs": "sʰ",
+    "hl": "l̥",
+    "hm": "m̥",
+    "hn": "n̥",
+    # Consonants
+    "b": "b",
+    "c": "t͡ɕ",
+    "d": "d",
+    "f": "f",
+    "g": "ɡ",
+    "h": "h",
+    "j": "d͡ʒ",
+    "k": "k",
+    "l": "l",
+    "m": "m",
+    "n": "n",
+    "p": "p",
+    "r": "ɾ",
+    "s": "s",
+    "t": "t",
+    "v": "v",
+    "z": "z",
+    # Marginal/loan
+    "q": "k",
+    "w": "w",
+    "x": "ks",
+    "y": "j",
+    # Vowels
+    "a": "a",
+    "e": "e",
+    "i": "i",
+    "o": "o",
+    "u": "u",
+    # Separator
+    "'": "ʔ",
+    "’": "ʔ",
+}
+
+TONE_IPA: dict[str, dict[str, str]] = {
+    T1: {"label": "High", "ipa": "˥", "chao": "55"},
+    T2: {"label": "Mid", "ipa": "˧", "chao": "33"},
+    T3: {"label": "Low", "ipa": "˩", "chao": "11"},
+    T4: {"label": "Falling", "ipa": "˥˩", "chao": "51"},
+}
+
+
+def grapheme_to_ipa(grapheme: str) -> str:
+    """Map a single Zolai grapheme or digraph to IPA.
+
+    Returns the IPA string, or the original grapheme if unknown.
+    """
+    if not grapheme:
+        return ""
+    key = grapheme.lower()
+    return GRAPHEME_TO_IPA.get(key, grapheme)
+
+
+def word_to_ipa(word: str, unknown: str = "?") -> str:
+    """Convert a Zolai word to a broad IPA string.
+
+    Uses longest-match tokenization for digraphs. Unknown characters are
+    replaced with ``unknown`` (default '?') to avoid silent bad output.
+    Apostrophes map to glottal stop marker.
+    """
+    if not word:
+        return ""
+    s = word.strip().lower()
+    out: list[str] = []
+    i = 0
+    while i < len(s):
+        matched = False
+        for dg in DIGRAPHS:
+            if s.startswith(dg, i):
+                out.append(GRAPHEME_TO_IPA[dg])
+                i += len(dg)
+                matched = True
+                break
+        if matched:
+            continue
+        ch = s[i]
+        if ch in GRAPHEME_TO_IPA:
+            out.append(GRAPHEME_TO_IPA[ch])
+        elif ch.isalpha():
+            out.append(unknown)
+        elif ch.isspace():
+            out.append(" ")
+        else:
+            # Preserve punctuation as-is
+            out.append(ch)
+        i += 1
+    return "".join(out)

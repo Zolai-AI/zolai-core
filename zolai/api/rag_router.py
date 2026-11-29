@@ -9,7 +9,7 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from zolai.api.auth import require_scope
@@ -135,6 +135,8 @@ class RAGRequest(BaseModel):
     #: assistant resolves them (one shared path, validated against the row).
     provider: str | None = None
     model: str | None = None
+    system_prompt: str | None = Field(default=None, max_length=8000)
+    vibe: str | None = Field(default=None, max_length=64)
 
 
 class RAGResponse(BaseModel):
@@ -425,6 +427,8 @@ async def rag_query(
         request.limit,
         provider=request.provider,
         model=request.model,
+        system_prompt=request.system_prompt,
+        vibe=request.vibe,
     )
     return RAGResponse(**result)
 

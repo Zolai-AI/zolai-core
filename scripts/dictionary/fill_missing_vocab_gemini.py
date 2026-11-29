@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from zolai.data import db
 import sys
 import time
 import urllib.request
@@ -57,7 +57,7 @@ def call_gemini(words: list[str], key: str) -> list[dict]:
     return json.loads(raw)
 
 
-def db_insert(entry: dict, conn: sqlite3.Connection) -> bool:
+def db_insert(entry: dict, conn: db.DBConnection) -> bool:
     cur = conn.cursor()
     hw = entry["zolai"].strip()
     cur.execute("SELECT id FROM entries WHERE LOWER(headword)=?", (hw.lower(),))
@@ -101,7 +101,7 @@ def main() -> int:
         print("Sample:", [g["word"] for g in missing[:20]])
         return 0
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = db.connect(DB_PATH)
     resolved_f = open(RESOLVED, "a", encoding="utf-8")
     still_f    = open(STILL, "w", encoding="utf-8")
 

@@ -133,7 +133,16 @@ consumed by zolai-web (online) and zolai-tauri (offline, bundled Ollama/GGUF).
 ### API Stack
 - **Framework**: FastAPI + Uvicorn
 - **CLI**: Typer + Rich
-- **Database**: SQLite (WAL mode) for dev, PostgreSQL for production
+- **Database**: SQLite (WAL mode) for dev, PostgreSQL for production — chosen by
+  **configuration** (`ZOLAI_PG_URL`/`ZOLAI_POSTGRES_URL`), never by code. All app
+  access goes through the generic layer `zolai.data.db` (dual-engine DB-API:
+  sqlite3 / psycopg facade with `?`→`%s` translation) or the SQLAlchemy
+  `DatabaseManager`; **no module imports `sqlite3` directly** (allowlist:
+  `zolai/data/db.py`, `zolai/data/database.py`; gate: `scripts/audit_db_layers.py`).
+- **Repository layer**: `zolai/data/repositories/` + factory
+  `get_repository(name)` — the only entry point for domain data access
+  (`records`/`lexicon` driver repos for the read API, SQLAlchemy repos for
+  CRUD/versioning/audit). Services in `zolai/data/services/` sit on top.
 - **Cache**: Redis (optional)
 - **Task Queue**: Celery (optional)
 
@@ -143,7 +152,7 @@ consumed by zolai-web (online) and zolai-tauri (offline, bundled Ollama/GGUF).
 |--------|---------|
 | `zolai/api/` | FastAPI endpoints (REST API) |
 | `zolai/foundation/` | Foundation Intelligence Engine |
-| `zolai/data/` | Database layer (repositories, services) |
+| `zolai/data/` | Database layer — generic driver (`db.py`), SQLAlchemy `DatabaseManager`, repositories (via `get_repository`), services |
 | `zolai/analyzer/` | Text analysis (word, sentence, paragraph) |
 | `zolai/syllable/` | Syllable segmentation (SylBreak4All) |
 | `zolai/pos_tagger/` | Part-of-speech tagging |

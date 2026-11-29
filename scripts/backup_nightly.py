@@ -12,7 +12,7 @@ import gzip
 import hashlib
 import json
 import os
-import sqlite3
+import sqlite3  # NOTE: sqlite-only by design: hot online backup uses the driver's read-only URI mode + Connection.backup(), which the generic layer deliberately keeps file-local.
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path

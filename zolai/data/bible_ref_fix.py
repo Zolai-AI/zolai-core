@@ -68,7 +68,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
-import sqlite3
+from . import db
 import time
 from collections import Counter
 from datetime import datetime, timezone
@@ -272,18 +272,15 @@ def _resolve_db(db_path: Path | str | None) -> Path:
     return path
 
 
-def _connect(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(path), timeout=30)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout=30000")
-    return conn
+def _connect(path: Path) -> db.DBConnection:
+    return db.connect(path, timeout=30)
 
 
-def _columns(conn: sqlite3.Connection, table: str) -> list[str]:
-    return [r["name"] for r in conn.execute(f'PRAGMA table_info("{table}")')]
+def _columns(conn: db.DBConnection, table: str) -> list[str]:
+    return db.table_columns(conn, table)
 
 
-def _count(conn: sqlite3.Connection, table: str) -> int:
+def _count(conn: db.DBConnection, table: str) -> int:
     return int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
 
 
@@ -292,7 +289,7 @@ def _quoted(cols: Sequence[str]) -> str:
 
 
 def _audit(
-    conn: sqlite3.Connection,
+    conn: db.DBConnection,
     *,
     table: str,
     row_id: Any,
@@ -315,7 +312,7 @@ def _assert_writable(column: str) -> None:
         raise AssertionError(f"refusing to write non-EN canonical column: {column}")
 
 
-def _update_en(conn: sqlite3.Connection, row_id: Any, value: Any) -> None:
+def _update_en(conn: db.DBConnection, row_id: Any, value: Any) -> None:
     """The single canonical write path (``en_kJV`` only — never ZO/label)."""
     _assert_writable("en_kJV")
     conn.execute(f'UPDATE {TABLE} SET "en_kJV" = ? WHERE id = ?', (value, row_id))
@@ -326,7 +323,7 @@ def _update_en(conn: sqlite3.Connection, row_id: Any, value: Any) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _archive_ddl(conn: sqlite3.Connection) -> str:
+def _archive_ddl(conn: db.DBConnection) -> str:
     """``CREATE TABLE`` for the archive, mirroring the source column *types*.
 
     Column names alone are not enough: SQLite accepts untyped columns, but a
@@ -335,6 +332,8 @@ def _archive_ddl(conn: sqlite3.Connection) -> str:
     declared type / NOT NULL / DEFAULT / PRIMARY KEY from ``bible_verses`` so
     the archive reflects like every other table.
     """
+    # sqlite-only: this repair tool copies column types via PRAGMA table_info
+    # while rebuilding the archive beside the file store it operates on.
     src = conn.execute(f"PRAGMA table_info({TABLE})").fetchall()
     if not src:
         raise LookupError(f"cannot build archive DDL: {TABLE} has no columns")
@@ -362,7 +361,7 @@ def _archive_ddl(conn: sqlite3.Connection) -> str:
     return f"CREATE TABLE IF NOT EXISTS {ARCHIVE_TABLE} (\n    " + ",\n    ".join(defs) + "\n)"
 
 
-def _ensure_archive_table(conn: sqlite3.Connection) -> bool:
+def _ensure_archive_table(conn: db.DBConnection) -> bool:
     """Create ``bible_verses_archive`` if absent (the only DDL this module runs)."""
     present = ARCHIVE_TABLE in {
         r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -375,7 +374,7 @@ def _ensure_archive_table(conn: sqlite3.Connection) -> bool:
     return True
 
 
-def _archived_keys(conn: sqlite3.Connection) -> tuple[set[int], set[str]]:
+def _archived_keys(conn: db.DBConnection) -> tuple[set[int], set[str]]:
     tables = {
         r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
@@ -387,7 +386,7 @@ def _archived_keys(conn: sqlite3.Connection) -> tuple[set[int], set[str]]:
 
 
 def _scan(
-    conn: sqlite3.Connection,
+    conn: db.DBConnection,
     kjv: dict[tuple[str, int, int], str] | None,
 ) -> dict[str, Any]:
     """Classify every canonical row and build the fix action list (no writes)."""
@@ -600,7 +599,7 @@ def _valid_ref(ref: str) -> bool:
     return parsed is not None and is_valid(*parsed)
 
 
-def _has_audit_log(conn: sqlite3.Connection) -> bool:
+def _has_audit_log(conn: db.DBConnection) -> bool:
     return any(
         r[0] == "data_audit_log"
         for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
@@ -714,7 +713,7 @@ def run_fix(
                             reason=EN_RESTORE_REASON,
                         )
                     conn.commit()
-                except sqlite3.IntegrityError:
+                except db.IntegrityError:
                     # UNIQUE(source_row_id)/UNIQUE(ref) tripped: refuse the
                     # write, roll the whole action back, never merge rows.
                     conn.rollback()
@@ -780,7 +779,7 @@ def run_fix(
         conn.close()
 
 
-def _archive_row(conn: sqlite3.Connection, row: dict[str, Any], stamp: str) -> None:
+def _archive_row(conn: db.DBConnection, row: dict[str, Any], stamp: str) -> None:
     """Full-row copy into ``bible_verses_archive`` (lossless, revertible)."""
     values = [row[c] for c in BIBLE_COLUMNS]
     conn.execute(

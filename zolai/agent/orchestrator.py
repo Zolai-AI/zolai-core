@@ -167,6 +167,8 @@ def run_agent_goal(
     extra_allow: Iterable[str] | None = None,
     tool_allowlist: Iterable[str] | None = None,
     audit_callback: Callable[[str, dict[str, Any]], None] | None = None,
+    on_phase: Callable[[str, dict[str, Any]], None] | None = None,
+    on_tool_event: Callable[[dict[str, Any]], None] | None = None,
     assistant: str = "admin",
     max_turns: int | None = None,
     provider: str | None = None,
@@ -195,6 +197,12 @@ def run_agent_goal(
             provided, effective tools are ``tool_allowlist ∩ allow_list(scope,
             granted)``. Default ``None`` preserves legacy behavior.
         audit_callback: Optional additive hook ``(event_type, payload)``.
+        on_phase: Optional additive hook ``(phase_name, phase_info)`` fired
+            the moment each phase's record is complete — the streaming
+            route forwards it as a transient progress chunk. Never
+            changes what the run persists.
+        on_tool_event: Optional live tool-call sink (the loop's
+            ``on_tool_event`` shape), forwarded to the build-phase loop.
 
     Returns:
         The full run (phases, tool trace, evidence, answer, provider,
@@ -232,6 +240,20 @@ def run_agent_goal(
     outcome = ""
     stop_reason = ""
 
+    def _phase(name: str, info: dict[str, Any]) -> None:
+        """Record one phase and (optionally) announce it live.
+
+        The dict is stored first so the hook sees exactly what the run
+        persists; a raising hook never breaks the run.
+        """
+        phases[name] = info
+        if on_phase is None:
+            return
+        try:
+            on_phase(name, info)
+        except Exception:
+            logger.debug("on_phase failed", exc_info=True)
+
     try:
         # ── research ────────────────────────────────────────────────────
         t0 = time.monotonic()
@@ -244,13 +266,13 @@ def run_agent_goal(
                 flat_evidence.extend(i for i in data if isinstance(i, dict))
             elif isinstance(data, dict):
                 flat_evidence.append(data)
-        phases["research"] = {
+        _phase("research", {
             "status": "ok" if any(r.get("status") == "completed" for r in trace) else "empty",
             "tools": [r["name"] for r in trace],
             "failed_tools": sum(1 for r in trace if r.get("status") == "failed"),
             "evidence_count": len(flat_evidence),
             "latency_ms": round((time.monotonic() - t0) * 1000, 2),
-        }
+        })
 
         # ── build ───────────────────────────────────────────────────────
         t0 = time.monotonic()
@@ -273,6 +295,7 @@ def run_agent_goal(
                     max_turns=max_turns,
                     native=bool(meta.get("native")),
                     timeout_s=timeout_s,
+                    on_tool_event=on_tool_event,
                 )
                 if loop_result.get("ok") and str(loop_result.get("reply") or "").strip():
                     answer = str(loop_result["reply"])
@@ -298,7 +321,7 @@ def run_agent_goal(
             turns = 0
             outcome = "rule_draft"
             stop_reason = "rule_draft"
-        phases["build"] = {
+        _phase("build", {
             "status": "ok",
             "outcome": outcome,
             # The loop's own terminal state rides along: "turn budget spent"
@@ -307,16 +330,16 @@ def run_agent_goal(
             "stop_reason": stop_reason,
             "turns": turns,
             "latency_ms": round((time.monotonic() - t0) * 1000, 2),
-        }
+        })
 
         # ── review (ZVS: one revise pass, then fail) ────────────────────
         t0 = time.monotonic()
         answer, review = zvs_review(answer)
-        phases["review"] = {
+        _phase("review", {
             "status": "ok" if review["valid"] else "failed",
             **review,
             "latency_ms": round((time.monotonic() - t0) * 1000, 2),
-        }
+        })
         if not review["valid"]:
             status = "failed"
             error = error or "zvs_review_failed"
@@ -324,7 +347,7 @@ def run_agent_goal(
         # ── shipped ─────────────────────────────────────────────────────
         if status == "running":
             status = "succeeded"
-        phases["shipped"] = {"status": "ok" if status == "succeeded" else "skipped"}
+        _phase("shipped", {"status": "ok" if status == "succeeded" else "skipped"})
 
         finished = time.monotonic()
         updated = store.update_run(
@@ -346,7 +369,7 @@ def run_agent_goal(
     except Exception as exc:
         logger.exception("agent run %s failed", run_id)
         _notify_failure(run_id, exc)
-        phases["shipped"] = {"status": "failed"}
+        _phase("shipped", {"status": "failed"})
         updated = store.update_run(
             run_id,
             status="failed",

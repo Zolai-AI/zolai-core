@@ -23,6 +23,8 @@ import time
 from typing import Any, Iterable
 
 from sqlalchemy import text
+
+from ..data import db as _db
 from sqlalchemy.engine import Engine
 
 from zolai.rag.build import (
@@ -61,16 +63,9 @@ def _group_sources(sources: Iterable[str] | None) -> list[tuple[str, list[Source
 
 
 def _table_columns(conn, table: str) -> set[str] | None:
-    exists = conn.execute(
-        text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:t"),
-        {"t": table},
-    ).first()
-    if not exists:
+    if not _db.sa_table_exists(conn, table):
         return None
-    return {
-        str(row[1])
-        for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
-    }
+    return _db.sa_table_columns(conn, table)
 
 
 def _usable_specs(specs: list[SourceSpec], columns: set[str]) -> list[SourceSpec]:

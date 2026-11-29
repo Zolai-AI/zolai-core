@@ -747,8 +747,15 @@ class TestEngineMode:
         body = resp.json()
         assert body["mode"] == mode
         assert body["mode"] in ENGINE_MODES
-        # Pre-existing keys unchanged (additive-only contract).
-        assert set(body) == {"status", "tables_loaded", "unigram_count", "bigram_count", "mode"}
+        # Pre-existing keys unchanged (additive-only contract + trigram_count).
+        assert set(body) == {
+            "status",
+            "tables_loaded",
+            "unigram_count",
+            "bigram_count",
+            "trigram_count",
+            "mode",
+        }
         assert body["status"] == "ok"
         assert body["tables_loaded"] is True
 

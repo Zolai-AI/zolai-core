@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from sqlalchemy import text
 
+from zolai.data import db as _db
 from zolai.data.database import DatabaseManager
 from zolai.data.repositories import get_foundation_repositories
 from zolai.foundation import (
@@ -722,13 +723,7 @@ class FoundationETL:
 
     @staticmethod
     def _table_exists(conn, table: str) -> bool:
-        return (
-            conn.execute(
-                text("SELECT 1 FROM sqlite_master WHERE type='table' AND name=:t"),
-                {"t": table},
-            ).first()
-            is not None
-        )
+        return _db.sa_table_exists(conn, table)
 
     def _known_forms(self, conn) -> set[str]:
         """Every lowercase form a dictionary or the canonical layer knows."""
@@ -807,10 +802,7 @@ class FoundationETL:
                 if not self._table_exists(conn, "bible_verses"):
                     self._complete_batch(stats, "completed")
                     return stats
-                columns = {
-                    row[1]
-                    for row in conn.execute(text("PRAGMA table_info(bible_verses)"))
-                }
+                columns = _db.sa_table_columns(conn, "bible_verses")
                 versions = [v for v in self.ZOLAI_BIBLE_VERSIONS if v in columns]
                 if len(versions) < 2:
                     self._complete_batch(stats, "completed")
@@ -1069,10 +1061,7 @@ class FoundationETL:
                 if not self._table_exists(conn, "bible_verses") or not texts:
                     self._complete_batch(stats, "completed")
                     return stats
-                columns = {
-                    row[1]
-                    for row in conn.execute(text("PRAGMA table_info(bible_verses)"))
-                }
+                columns = _db.sa_table_columns(conn, "bible_verses")
                 versions = [v for v in self.ZOLAI_BIBLE_VERSIONS if v in columns]
                 if len(versions) < 2:
                     self._complete_batch(stats, "completed")

@@ -133,3 +133,11 @@ class TestCorpusAnalyzer:
         result = analyzer.analyze("hi")
         assert isinstance(result, CorpusAnalysis)
         assert result.total_words_analyzed == 1
+
+    @pytest.mark.parametrize("n", [1, 2, 3])
+    def test_analyze_respects_ngram_size_and_top_k(self, analyzer: CorpusAnalyzer, n: int) -> None:
+        """CorpusAnalyzer.analyze honors ngram_size (1, 2, 3) and top_k."""
+        result = analyzer.analyze("Pasian in vantung leh leitung a piangsak hi.", ngram_size=n, top_k=2)
+        assert len(result.ngrams) <= 2
+        assert result.ngrams, f"expected {n}-grams"
+        assert all(len(gram) == n for gram in result.ngrams)

@@ -108,23 +108,11 @@ def _row_to_dict(row: Any, table: Table) -> dict[str, Any]:
 
 
 def _has_updated_at(engine: Engine, table_name: str) -> bool:
-    """Check if a table has an updated_at column."""
+    """Check if a table has an updated_at column (dialect-agnostic)."""
     try:
-        with engine.connect() as conn:
-            result = conn.execute(
-                text(f"PRAGMA table_info({table_name})")
-                if engine.url.startswith("sqlite")
-                else text(
-                    f"SELECT column_name FROM information_schema.columns "
-                    f"WHERE table_name = '{table_name}' AND column_name = 'updated_at'"
-                )
-            )
-            for row in result:
-                # SQLite: (cid, name, type, notnull, dflt_value, pk)
-                # PostgreSQL: column_name
-                name = row[1] if engine.url.startswith("sqlite") else row[0]
-                if name == "updated_at":
-                    return True
+        from . import db as _db
+
+        return "updated_at" in _db.sa_table_columns(engine, table_name)
     except Exception:
         pass
     return False

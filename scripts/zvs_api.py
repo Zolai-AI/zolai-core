@@ -1,6 +1,6 @@
 import json
 import re
-import sqlite3
+from zolai.data import db
 
 
 class ZVSTranslator:
@@ -20,7 +20,7 @@ class ZVSTranslator:
         return text
 
     def get_zvs_translation(self, query, register="conversational"):
-        conn = sqlite3.connect(self.db_path)
+        conn = db.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute("SELECT raw_json FROM entries WHERE headword = ? OR translations LIKE ? LIMIT 1", (query, f"%{query}%"))
         row = cursor.fetchone()

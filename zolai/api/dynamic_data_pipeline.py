@@ -11,7 +11,7 @@ Features:
 """
 
 import logging
-import sqlite3
+from .. data import db
 from datetime import datetime
 
 from ..config import config
@@ -33,8 +33,7 @@ class DynamicDataPipeline:
 
     def run_full_sync(self) -> dict:
         """Run complete data synchronization."""
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
+        conn = db.connect(self.db_path)
 
         results = {
             'timestamp': datetime.now().isoformat(),
