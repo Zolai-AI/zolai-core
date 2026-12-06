@@ -1484,7 +1484,7 @@ class DatabaseManager:
 
         Supported fields: myanmar, english, english_clean, pos,
         source, entry_version, update_remarks, update_description,
-        zvs_compliance_status, updated_at.
+        zvs_compliance_status, updated_at, ipa.
 
         Returns True if the entry was found and updated, False otherwise.
         """

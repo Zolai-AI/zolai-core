@@ -20,10 +20,13 @@ from typing import Final
 IPA_ZOLAI_MAP: Final[dict[str, str]] = {
     # Plosives
     "p": "p",      # voiceless bilabial plosive
+    "pʰ": "ph",    # aspirated voiceless bilabial plosive
     "b": "b",      # voiced bilabial plosive
     "t": "t",      # voiceless alveolar plosive
+    "tʰ": "th",    # aspirated voiceless alveolar plosive
     "d": "d",      # voiced alveolar plosive
     "k": "k",      # voiceless velar plosive
+    "kʰ": "kh",    # aspirated voiceless velar plosive
     "g": "g",      # voiced velar plosive
     "ʔ": "'",      # glottal stop
     # Affricates

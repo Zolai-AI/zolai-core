@@ -66,6 +66,7 @@ class DictionaryEntry(Base):
     processing_version: str | None = Column(String, nullable=True)
     review_status: str | None = Column(String, nullable=True, server_default="unknown")
     confidence: float | None = Column(Float, nullable=True)
+    ipa: str | None = Column(String, nullable=True, default=None)
 
     __table_args__ = (
         Index("ix_dict_zolai_source", "zolai", "source"),

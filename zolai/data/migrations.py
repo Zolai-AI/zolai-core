@@ -2790,6 +2790,54 @@ def add_dictionary_lifecycle_columns(mgr: DatabaseManager) -> dict[str, Any]:
     return {"added": added, "skipped": skipped, "errors": errors}
 
 
+#: IPA column for per-word IPA transcription storage on the dictionary table.
+#: Additive only: a missing column is added with NULL default; an existing one
+#: is left untouched.
+IPA_COLUMN: tuple[tuple[str, str], ...] = (
+    ("ipa", "TEXT DEFAULT NULL"),
+)
+
+
+def add_ipa_column_to_dictionary(mgr: DatabaseManager) -> dict[str, Any]:
+    """Ensure the ``dictionary`` table carries an ``ipa`` TEXT column.
+
+    Idempotent and additive: an already-migrated store is inspected and left
+    untouched, and a missing table is skipped so a partial store still boots.
+
+    Returns:
+        Dict with 'added', 'skipped', 'errors' lists.
+    """
+    from sqlalchemy import inspect as sa_inspect
+
+    added: list[str] = []
+    skipped: list[str] = []
+    errors: list[str] = []
+
+    inspector = sa_inspect(mgr.engine)
+    existing_tables = set(inspector.get_table_names())
+
+    with mgr.engine.connect() as conn:
+        table = "dictionary"
+        if table not in existing_tables:
+            skipped.append(f"{table} (absent)")
+        else:
+            existing_cols = {c["name"] for c in inspector.get_columns(table)}
+            for col_name, col_def in IPA_COLUMN:
+                if col_name in existing_cols:
+                    skipped.append(f"{table}.{col_name} (already exists)")
+                    continue
+                try:
+                    conn.execute(
+                        text(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}")
+                    )
+                    conn.commit()
+                    added.append(f"{table}.{col_name}")
+                except Exception as exc:
+                    errors.append(f"{table}.{col_name}: {exc}")
+
+    return {"added": added, "skipped": skipped, "errors": errors}
+
+
 # ---------------------------------------------------------------------------
 # TTS voice registry + generation log (additive IF NOT EXISTS only).
 #
@@ -2956,6 +3004,7 @@ def run_all_migrations(mgr: DatabaseManager) -> dict[str, Any]:
         "lexicon_pos_backfill": backfill_pos_canonical(mgr),
         "lexicon_pos_indexes": create_lexicon_pos_indexes(mgr),
         "dictionary_lifecycle_columns": add_dictionary_lifecycle_columns(mgr),
+        "ipa_column": add_ipa_column_to_dictionary(mgr),
         "monitoring_tables": create_monitoring_tables(mgr),
         "api_keys_table": create_api_keys_table(mgr),
         "user_session_tables": create_user_session_tables(mgr),
