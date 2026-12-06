@@ -41,7 +41,7 @@ TTS_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 class SynthesisRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=5000, description="Text to synthesize")
     voice: str = Field(default="zolai-default", description="Voice model to use")
-    language: str = Field(default="ted", description="Language code (ted, zolai, zomi, en)")
+    language: str = Field(default="ctd", description="Language code (ctd, zolai, zomi, en)")
     speed: float = Field(default=1.0, ge=0.5, le=2.0, description="Speech speed")
     format: str = Field(default="wav", description="Output format (wav, mp3, ogg)")
 
@@ -114,7 +114,7 @@ async def tts_health():
         "engine": "piper",
         "available_voices": 5,
         "gpu_available": False,
-        "supported_languages": ["ted", "zolai", "zomi", "en"],
+        "supported_languages": ["ctd", "en"],
         "supported_formats": ["wav", "mp3", "ogg"],
     }
 
@@ -127,7 +127,7 @@ async def synthesize(request: SynthesisRequest):
     Public endpoint — no credential required.
     """
     # Validate language
-    if request.language not in ["ted", "zolai", "zomi", "en"]:
+    if request.language not in ["ctd", "en"]:
         raise HTTPException(status_code=400, detail="Unsupported language")
 
     # Validate format
