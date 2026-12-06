@@ -36,6 +36,7 @@ from ..api.contributions_router import router as contributions_router
 from ..api.desktop_router import router as desktop_router
 from ..api.errors import api_error, internal_http_error
 from ..api.foundation_router import router as foundation_router
+from ..api.ipa_router import router as ipa_router
 from ..api.jsonl_router import router as jsonl_router
 from ..api.learning_agents_router import admin_router as learning_agents_router
 from ..api.learning_tools_router import router as learning_tools_router
@@ -54,11 +55,10 @@ from ..api.role_requests_router import router as role_requests_router
 from ..api.security import SecurityHeadersMiddleware, cors_kwargs, get_cors_origins
 from ..api.teaching_router import router as teaching_router
 from ..api.telegram_router import router as telegram_router
-from ..api.ipa_router import router as ipa_router
-from ..api.ipa_router import router as ipa_router
 from ..api.tts import router as tts_router
 from ..api.tts_router import router as tts_synthesis_router
 from ..api.user_text_router import router as user_text_router
+from ..api.voices_router import router as voices_router
 from ..api.word_engine_router import router as word_engine_router
 from ..cleaner.pipeline import CleanPipeline
 from ..config import config
@@ -609,6 +609,8 @@ def create_app() -> FastAPI:
     app.include_router(tts_router)
     # TTS public synthesis + audio serving — registered before the catch-all.
     app.include_router(tts_synthesis_router, prefix="/api/v1")
+    # Local model voices (Onix, Piper, etc.) — registered before the catch-all.
+    app.include_router(voices_router)
     app.include_router(word_engine_router)
     app.include_router(contributions_router)
     app.include_router(learning_agents_router)
@@ -645,7 +647,6 @@ def create_app() -> FastAPI:
     # declaration, same anonymous bucket; also before the catch-all.
     app.include_router(mcp_root_router)
     app.include_router(telegram_router)
-    app.include_router(ipa_router)
     app.include_router(ipa_router)
     # W6 OAuth 2.1 for the MCP endpoint — RFC 8414/9728 discovery documents +
     # /oauth/{register,authorize,token}. It sits outside /api/v1, so it is
