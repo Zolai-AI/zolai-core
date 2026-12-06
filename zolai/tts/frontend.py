@@ -37,18 +37,18 @@ _SPACE_RE = re.compile(r"\s+")
 # Invisible/format chars that should not reach TTS frontends.
 _INVISIBLE_RE = re.compile(r"[\u200b\u200c\u200d\u200e\u200f\ufeff]")
 
-_SUPPORTED_LANGUAGES = {"ted", "zol", "zom", "tedim", "zolai", "zomi"}
+_SUPPORTED_LANGUAGES = {"ctd", "zol", "zom", "tedim", "zolai", "zomi"}
 
 
 def _normalize_language(language: str | None) -> str:
-    lang = (language or "ted").strip().lower().replace("_", "-")
+    lang = (language or "ctd").strip().lower().replace("_", "-")
     if lang in _SUPPORTED_LANGUAGES:
-        return "ted"
+        return "ctd"
     # Keep unknown languages deterministic but do not pretend to normalize.
-    return lang or "ted"
+    return lang or "ctd"
 
 
-def normalize_text(text: str, *, language: str = "ted") -> str:
+def normalize_text(text: str, *, language: str = "ctd") -> str:
     """Deterministic, ZVS-aware normalization for TTS input.
 
     The function is conservative: it applies Unicode NFC, trims/collapses
@@ -78,12 +78,12 @@ def normalize_text(text: str, *, language: str = "ted") -> str:
     return normalized
 
 
-def normalize(text: str, *, language: str = "ted") -> str:
+def normalize(text: str, *, language: str = "ctd") -> str:
     """Alias for :func:`normalize_text` (TTS pipeline compatibility)."""
     return normalize_text(text, language=language)
 
 
-def graphemes(text: str, *, language: str = "ted") -> list[str]:
+def graphemes(text: str, *, language: str = "ctd") -> list[str]:
     """Segment text into Zolai grapheme units.
 
     Digraphs from the canonical syllable inventory are kept atomic.
@@ -139,7 +139,7 @@ def _segment_token_graphemes(token: str) -> list[str]:
     return out
 
 
-def g2p(text: str, *, language: str = "ted") -> str:
+def g2p(text: str, *, language: str = "ctd") -> str:
     """Rule-based grapheme/phoneme segmentation for TTS.
 
     Returns a space-joined grapheme string.  This is a deterministic,
@@ -153,7 +153,7 @@ def g2p(text: str, *, language: str = "ted") -> str:
 def phonemize(
     text: str,
     *,
-    language: str = "ted",
+    language: str = "ctd",
     backend: str = "auto",
     lexicon: dict[str, str] | None = None,
 ) -> str:
@@ -208,7 +208,7 @@ def phonemize(
     )
 
 
-def syllabify(text: str, *, language: str = "ted") -> list[str]:
+def syllabify(text: str, *, language: str = "ctd") -> list[str]:
     """Segment text into Zolai syllables using the canonical rule engine.
 
     This is a convenience wrapper around :class:`zolai.syllable.ZolaiSyllabifier`
@@ -241,6 +241,6 @@ def frontend_capabilities() -> dict[str, Any]:
         "digraphs": list(DIGRAPHS),
         "vowels": list(VOWELS),
         "tone_diacritics": list(TONE_DIACRITICS),
-        "language_default": "ted",
+        "language_default": "ctd",
         "supported_languages": sorted(_SUPPORTED_LANGUAGES),
     }
