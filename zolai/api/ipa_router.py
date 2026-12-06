@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from zolai.ipa.bridge import (
@@ -34,6 +34,7 @@ from zolai.ipa.bridge import (
     zolai_to_ipa,
 )
 
+from ..api.auth import require_scope
 from ..data.database import get_manager
 
 router = APIRouter(prefix="/api/v1/ipa", tags=["ipa"])
@@ -328,14 +329,15 @@ async def get_ipa_word(word: str) -> IPAWordResponse:
 
 
 @router.put("/word/{word}", response_model=IPAWordResponse)
-async def put_ipa_word(word: str, req: IPAWordRequest) -> IPAWordResponse:
+async def put_ipa_word(
+    word: str,
+    req: IPAWordRequest,
+    _key: dict = Depends(require_scope("dataset:edit")),
+) -> IPAWordResponse:
     """Set or correct the IPA transcription for a headword.
 
-    Requires ``dataset:write`` scope. Creates the dictionary row if absent.
+    Requires ``dataset:edit`` scope. Creates the dictionary row if absent.
     """
-    from ..api.auth import require_scope
-
-    require_scope("dataset:edit")
 
     db = get_manager()
     ok = db.enrich_word(word, ipa=req.ipa)

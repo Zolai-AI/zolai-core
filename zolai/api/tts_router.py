@@ -1,14 +1,13 @@
 """
 TTS API Router - Integrated into Zolai Core.
 
-Provides /api/v1/tts/* endpoints for real Piper ONNX voice synthesis and audio
-serving. The public synthesis surface lives here (``/synthesize`` is not
-member-gated, unlike the voice/generation registry routes in
-``zolai/api/tts.py`` which are registered separately and require ``ROLE_MEMBER``).
+Provides /api/v1/tts/* endpoints for real speech synthesis via:
+1. Piper ONNX voices (local .onnx files in voice_models/)
+2. MMS-TTS (facebook/mms-tts-* models via transformers/onnxruntime)
 
-Real synthesis uses Piper VITS ONNX models via onnxruntime. Voice files live in
-``$ZOLAI_TTS_VOICES_DIR`` (default ``voice_models/``). A voice is a pair of
-``<name>.onnx`` + ``<name>.onnx.json`` sidecar config.
+The public synthesis surface lives here (``/synthesize`` is not member-gated,
+unlike the voice/generation registry routes in ``zolai/api/tts.py`` which are
+registered separately and require ``ROLE_MEMBER``).
 """
 
 from __future__ import annotations
@@ -24,8 +23,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from zolai.api.tts_backend import (
-    PiperOnnxVoice,
+    discover_mvoices,
     discover_voices,
+    synthesize_mms,
     synthesize_to_wav,
 )
 
@@ -83,9 +83,10 @@ class VoicesListResponse(BaseModel):
 # ===== Voice discovery =====
 
 def list_available_voices() -> list[VoiceInfo]:
-    """List all available Piper voice models in VOICES_DIR."""
-    voice_dicts = discover_voices(VOICES_DIR)
-    return [VoiceInfo(**v) for v in voice_dicts]
+    """List all available voice models (Piper ONNX + MMS-TTS)."""
+    voices = discover_voices(VOICES_DIR)
+    voices.extend(discover_mvoices())
+    return [VoiceInfo(**v) for v in voices]
 
 
 # ===== Endpoints =====
@@ -100,7 +101,7 @@ async def tts_health():
 
     return {
         "status": "ok",
-        "engine": "piper-onnx",
+        "engine": "piper-onnx + mms-tts",
         "available_voices": voice_count,
         "gpu_available": False,
         "supported_languages": ["ctd", "en"],
@@ -111,7 +112,7 @@ async def tts_health():
 @router.post("/synthesize", response_model=SynthesisResponse)
 async def synthesize(request: SynthesisRequest):
     """
-    Synthesize text to speech using a real Piper ONNX voice model.
+    Synthesize text to speech using a Piper ONNX voice or MMS-TTS model.
 
     Public endpoint — no credential required. Generates a WAV file on disk
     and returns a playable audio URL.
@@ -126,25 +127,38 @@ async def synthesize(request: SynthesisRequest):
 
     # Resolve voice path
     voice_path = VOICES_DIR / f"{request.voice}.onnx"
-    if not voice_path.is_file():
-        # Try exact path as given (could be an absolute path)
-        alt = Path(request.voice)
-        if alt.is_file():
-            voice_path = alt
-        else:
-            # List available voices for helpful error
-            available = [v.id for v in list_available_voices()]
+
+    # Try Piper ONNX first
+    if voice_path.is_file():
+        try:
+            wav_bytes = synthesize_to_wav(
+                text=request.text,
+                voice_path=voice_path,
+                speed=request.speed,
+            )
+        except Exception as exc:
+            logger.exception("TTS synthesis failed for voice=%s", request.voice)
             raise HTTPException(
-                status_code=404,
-                detail=(
-                    f"Voice '{request.voice}' not found. "
-                    f"Available voices: {available}. "
-                    f"Place a .onnx model at {VOICES_DIR / request.voice}.onnx "
-                    f"with a .onnx.json sidecar."
-                ),
+                status_code=500,
+                detail=f"Synthesis failed: {exc}",
+            )
+    else:
+        # Fall back to MMS-TTS using model name as voice ID
+        try:
+            wav_bytes = synthesize_mms(
+                text=request.text,
+                model_name=request.voice,
+                language=request.language,
+                speed=request.speed,
+            )
+        except Exception as exc:
+            logger.exception("TTS synthesis failed for model=%s", request.voice)
+            raise HTTPException(
+                status_code=500,
+                detail=f"Synthesis failed: {exc}. Voice '{request.voice}' not found as Piper model or MMS model.",
             )
 
-    # Generate audio file with content-addressed filename
+    # Generate content-addressed filename
     digest = hashlib.sha256(
         f"{request.voice}:{request.text}:{request.speed}:{request.language}".encode("utf-8")
     ).hexdigest()[:16]
@@ -152,19 +166,7 @@ async def synthesize(request: SynthesisRequest):
     filepath = TTS_AUDIO_DIR / filename
 
     if not filepath.exists():
-        try:
-            wav_bytes = synthesize_to_wav(
-                text=request.text,
-                voice_path=voice_path,
-                speed=request.speed,
-            )
-            filepath.write_bytes(wav_bytes)
-        except Exception as exc:
-            logger.exception("TTS synthesis failed for voice=%s", request.voice)
-            raise HTTPException(
-                status_code=500,
-                detail=f"Synthesis failed: {exc}",
-            )
+        filepath.write_bytes(wav_bytes)
 
     audio_url = f"/api/v1/tts/audio/{filename}"
 
@@ -211,7 +213,7 @@ async def get_audio(filename: str):
 
 @router.get("/voices/local", response_model=VoicesListResponse)
 async def list_local_voices():
-    """List all available Piper voice models."""
+    """List all available voice models (Piper ONNX + MMS-TTS)."""
     voices = list_available_voices()
     return VoicesListResponse(
         voices=voices,
@@ -221,7 +223,7 @@ async def list_local_voices():
 
 @router.get("/voices/local/{voice_id}", response_model=VoiceInfo)
 async def get_local_voice(voice_id: str):
-    """Get details for a specific local voice."""
+    """Get details for a specific voice."""
     voices = list_available_voices()
     for v in voices:
         if v.id == voice_id:
