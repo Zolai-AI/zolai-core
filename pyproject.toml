@@ -78,6 +78,7 @@ dependencies = [
     # OCR
     "mistralai>=1.0",
     "python-multipart>=0.0.34",
+    "onnxruntime>=1.32.0",
 ]
 
 [project.optional-dependencies]

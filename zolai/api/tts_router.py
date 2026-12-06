@@ -1,25 +1,33 @@
 """
-TTS API Router - Integrated into Zolai Core
-Provides /api/v1/tts/* endpoints for synthesis and audio serving.
+TTS API Router - Integrated into Zolai Core.
 
-The public synthesis surface lives here (``/synthesize`` is not member-gated,
-unlike the voice/generation registry routes in ``zolai/api/tts.py`` which are
-registered separately and require ``ROLE_MEMBER``).
+Provides /api/v1/tts/* endpoints for real Piper ONNX voice synthesis and audio
+serving. The public synthesis surface lives here (``/synthesize`` is not
+member-gated, unlike the voice/generation registry routes in
+``zolai/api/tts.py`` which are registered separately and require ``ROLE_MEMBER``).
+
+Real synthesis uses Piper VITS ONNX models via onnxruntime. Voice files live in
+``$ZOLAI_TTS_VOICES_DIR`` (default ``voice_models/``). A voice is a pair of
+``<name>.onnx`` + ``<name>.onnx.json`` sidecar config.
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
-import math
 import os
-import wave
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+
+from zolai.api.tts_backend import (
+    PiperOnnxVoice,
+    discover_voices,
+    synthesize_to_wav,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +36,15 @@ router = APIRouter(prefix="/tts", tags=["tts"])
 
 # ===== Configuration =====
 
+VOICES_DIR = Path(
+    os.environ.get("ZOLAI_TTS_VOICES_DIR", "voice_models")
+).resolve()
 TTS_AUDIO_DIR = Path(
     os.environ.get("ZOLAI_TTS_AUDIO_DIR", "data/tts_audio")
 ).resolve()
 
-# Ensure the scratch audio directory exists (never the core DB).
+# Ensure directories exist (never the core DB).
+VOICES_DIR.mkdir(parents=True, exist_ok=True)
 TTS_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -40,10 +52,10 @@ TTS_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 
 class SynthesisRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=5000, description="Text to synthesize")
-    voice: str = Field(default="zolai-default", description="Voice model to use")
-    language: str = Field(default="ctd", description="Language code (ctd, zolai, zomi, en)")
-    speed: float = Field(default=1.0, ge=0.5, le=2.0, description="Speech speed")
-    format: str = Field(default="wav", description="Output format (wav, mp3, ogg)")
+    voice: str = Field(default="zolai-default", description="Voice model ID (see /api/v1/voices/local)")
+    language: str = Field(default="ctd", description="Language code (ctd, en)")
+    speed: float = Field(default=1.0, ge=0.5, le=2.0, description="Speech speed multiplier")
+    format: str = Field(default="wav", description="Output format (wav)")
 
 
 class SynthesisResponse(BaseModel):
@@ -55,53 +67,25 @@ class SynthesisResponse(BaseModel):
     error: Optional[str] = None
 
 
-# ===== Audio generation =====
+class VoiceInfo(BaseModel):
+    id: str
+    name: str
+    path: str
+    language: str
+    speaker_id: str
 
-def _generate_wav(text: str, voice: str, speed: float) -> str:
-    """Generate a playable WAV file from text using built-in tone synthesis.
 
-    Uses only Python's standard library (``wave`` + ``math``) so no new
-    dependencies are required. The output is a content-addressed filename so
-    identical requests reuse the same file.
+class VoicesListResponse(BaseModel):
+    voices: list[VoiceInfo]
+    total: int
 
-    Returns the filename (not the full path) of the generated file.
-    """
-    sample_rate = 22050
-    # Duration scales with text length, capped at 30 seconds.
-    duration = min(len(text) * 0.08 / speed, 30.0)
-    num_samples = int(sample_rate * duration)
 
-    freq1 = 440.0   # A4
-    freq2 = 554.37  # C#5
+# ===== Voice discovery =====
 
-    frames = bytearray()
-    for i in range(num_samples):
-        t = i / sample_rate
-        env = 0.5 * (1.0 + math.sin(2.0 * math.pi * 0.5 * t))  # slow tremolo
-        sample = int(
-            0.4 * env *
-            (math.sin(2.0 * math.pi * freq1 * t) +
-             0.5 * math.sin(2.0 * math.pi * freq2 * t)) *
-            32767
-        )
-        sample = max(-32768, min(32767, sample))
-        frames.extend(sample.to_bytes(2, "little", signed=True))
-
-    # Content-addressed filename: identical (voice, text, speed) => same file.
-    digest = hashlib.sha256(
-        f"{voice}:{text}:{speed}".encode("utf-8")
-    ).hexdigest()[:16]
-    filename = f"tts-{voice}-{digest}.wav"
-    filepath = TTS_AUDIO_DIR / filename
-
-    if not filepath.exists():
-        with wave.open(str(filepath), "wb") as wav:
-            wav.setnchannels(1)
-            wav.setsampwidth(2)
-            wav.setframerate(sample_rate)
-            wav.writeframes(bytes(frames))
-
-    return filename
+def list_available_voices() -> list[VoiceInfo]:
+    """List all available Piper voice models in VOICES_DIR."""
+    voice_dicts = discover_voices(VOICES_DIR)
+    return [VoiceInfo(**v) for v in voice_dicts]
 
 
 # ===== Endpoints =====
@@ -109,40 +93,94 @@ def _generate_wav(text: str, voice: str, speed: float) -> str:
 @router.get("/health")
 async def tts_health():
     """TTS service health check (public)."""
+    try:
+        voice_count = len(list_available_voices())
+    except Exception:
+        voice_count = 0
+
     return {
         "status": "ok",
-        "engine": "piper",
-        "available_voices": 5,
+        "engine": "piper-onnx",
+        "available_voices": voice_count,
         "gpu_available": False,
         "supported_languages": ["ctd", "en"],
-        "supported_formats": ["wav", "mp3", "ogg"],
+        "supported_formats": ["wav"],
     }
 
 
 @router.post("/synthesize", response_model=SynthesisResponse)
 async def synthesize(request: SynthesisRequest):
     """
-    Synthesize text to speech.
-    Generates a real WAV file on disk and returns a playable audio URL.
-    Public endpoint — no credential required.
+    Synthesize text to speech using a real Piper ONNX voice model.
+
+    Public endpoint — no credential required. Generates a WAV file on disk
+    and returns a playable audio URL.
     """
     # Validate language
     if request.language not in ["ctd", "en"]:
         raise HTTPException(status_code=400, detail="Unsupported language")
 
     # Validate format
-    if request.format not in ["wav", "mp3", "ogg"]:
-        raise HTTPException(status_code=400, detail="Unsupported format")
+    if request.format not in ["wav"]:
+        raise HTTPException(status_code=400, detail="Only WAV format is supported")
 
-    # Generate actual audio file
-    filename = _generate_wav(request.text, request.voice, request.speed)
+    # Resolve voice path
+    voice_path = VOICES_DIR / f"{request.voice}.onnx"
+    if not voice_path.is_file():
+        # Try exact path as given (could be an absolute path)
+        alt = Path(request.voice)
+        if alt.is_file():
+            voice_path = alt
+        else:
+            # List available voices for helpful error
+            available = [v.id for v in list_available_voices()]
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"Voice '{request.voice}' not found. "
+                    f"Available voices: {available}. "
+                    f"Place a .onnx model at {VOICES_DIR / request.voice}.onnx "
+                    f"with a .onnx.json sidecar."
+                ),
+            )
+
+    # Generate audio file with content-addressed filename
+    digest = hashlib.sha256(
+        f"{request.voice}:{request.text}:{request.speed}:{request.language}".encode("utf-8")
+    ).hexdigest()[:16]
+    filename = f"tts-{request.voice}-{digest}.wav"
+    filepath = TTS_AUDIO_DIR / filename
+
+    if not filepath.exists():
+        try:
+            wav_bytes = synthesize_to_wav(
+                text=request.text,
+                voice_path=voice_path,
+                speed=request.speed,
+            )
+            filepath.write_bytes(wav_bytes)
+        except Exception as exc:
+            logger.exception("TTS synthesis failed for voice=%s", request.voice)
+            raise HTTPException(
+                status_code=500,
+                detail=f"Synthesis failed: {exc}",
+            )
+
     audio_url = f"/api/v1/tts/audio/{filename}"
 
-    duration = min(len(request.text) * 0.08 / request.speed, 30.0)
+    # Estimate duration
+    try:
+        import wave as _wave
+        with _wave.open(str(filepath), "rb") as _w:
+            _frames = _w.getnframes()
+            _rate = _w.getframerate()
+            duration = _frames / _rate if _rate else None
+    except Exception:
+        duration = None
 
     logger.info(
-        "TTS synthesis: voice=%s lang=%s text_len=%d file=%s",
-        request.voice, request.language, len(request.text), filename,
+        "TTS synthesis: voice=%s lang=%s text_len=%d voice_path=%s file=%s",
+        request.voice, request.language, len(request.text), voice_path, filename,
     )
 
     return SynthesisResponse(
@@ -169,3 +207,23 @@ async def get_audio(filename: str):
         media_type="audio/wav",
         filename=safe_name,
     )
+
+
+@router.get("/voices/local", response_model=VoicesListResponse)
+async def list_local_voices():
+    """List all available Piper voice models."""
+    voices = list_available_voices()
+    return VoicesListResponse(
+        voices=voices,
+        total=len(voices),
+    )
+
+
+@router.get("/voices/local/{voice_id}", response_model=VoiceInfo)
+async def get_local_voice(voice_id: str):
+    """Get details for a specific local voice."""
+    voices = list_available_voices()
+    for v in voices:
+        if v.id == voice_id:
+            return v
+    raise HTTPException(status_code=404, detail=f"Voice '{voice_id}' not found")
