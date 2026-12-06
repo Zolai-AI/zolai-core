@@ -198,6 +198,20 @@ AI_PROVIDER_CATALOG: tuple[CatalogProvider, ...] = (
         env_keys=("NVIDIA_API_KEY",),
         requires_key=True,
     ),
+    CatalogProvider(
+        id="mms",
+        name="MMS-TTS",
+        adapter="mms",  # local Meta MMS-TTS (Facebook/mms-tts-*)
+        base_url="",  # local inference, no remote base URL
+        models=(
+            "facebook/mms-tts-ctd",
+            "facebook/mms-tts-eng",
+            "facebook/mms-tts-mya",
+        ),
+        docs="https://github.com/facebookresearch/fairseq/tree/main/examples/mms",
+        env_keys=(),  # local, no key required
+        requires_key=False,
+    ),
 )
 
 #: Fast path id → entry.
