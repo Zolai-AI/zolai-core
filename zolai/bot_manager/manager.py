@@ -212,6 +212,7 @@ def json_loads(value: str) -> list[int]:
 
 def _update_db_status(session, bot_id: int, status: str) -> None:
     from sqlalchemy import update as sa_update
+
     from ..data.models import BotRecord
     session.execute(
         sa_update(BotRecord).where(BotRecord.id == bot_id).values(status=status)

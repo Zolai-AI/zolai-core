@@ -3,6 +3,7 @@ Health Checker for Zolai Services
 """
 
 from __future__ import annotations
+
 import asyncio
 import logging
 from dataclasses import dataclass
@@ -26,25 +27,25 @@ class HealthCheckResult:
 
 class HealthChecker:
     """Performs health checks on services"""
-    
+
     def __init__(self, timeout: int = 10):
         self.timeout = timeout
         self._client: Optional[httpx.AsyncClient] = None
-    
+
     async def initialize(self) -> None:
         self._client = httpx.AsyncClient(timeout=self.timeout)
-    
+
     async def check(self, service: str, url: str, endpoint: str = "/health") -> HealthCheckResult:
         """Check a single service"""
         if not self._client:
             await self.initialize()
-        
+
         import time
         start = time.perf_counter()
         try:
             response = await self._client.get(f"{url}{endpoint}")
             latency = (time.perf_counter() - start) * 1000
-            
+
             healthy = response.status_code == 200
             details = {}
             if healthy:
@@ -52,7 +53,7 @@ class HealthChecker:
                     details = response.json()
                 except Exception:
                     pass
-            
+
             return HealthCheckResult(
                 service=service,
                 healthy=healthy,
@@ -68,16 +69,16 @@ class HealthChecker:
                 latency_ms=latency,
                 error=str(e)
             )
-    
+
     async def check_all(self, services: dict[str, str]) -> dict[str, HealthCheckResult]:
         """Check all services"""
         results = {}
         tasks = [
-            self.check(name, url) 
+            self.check(name, url)
             for name, url in services.items()
         ]
         completed = await asyncio.gather(*tasks, return_exceptions=True)
-        
+
         for (name, _), result in zip(services.items(), completed):
             if isinstance(result, Exception):
                 results[name] = HealthCheckResult(
@@ -88,9 +89,9 @@ class HealthChecker:
                 )
             else:
                 results[name] = result
-        
+
         return results
-    
+
     async def close(self) -> None:
         if self._client:
             await self._client.aclose()

@@ -10,26 +10,21 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
-from typing import Any, Optional
+from datetime import datetime
+from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, update, delete
+from fastapi import APIRouter, Depends, Path
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..bot_manager.manager import BotManagerService, get_service
 from ..data.database import get_manager
 from ..data.models import (
-    Base,
     BotRecord,
     BotUserRecord,
-    BotSessionRecord,
-    BotMessageRecord,
-    MODEL_REGISTRY,
 )
-from ..shared.clock import stamp
-from . import auth, rbac
+from . import auth
 
 READ_DEP = Depends(auth.require_scope("telegram:read", strict=True))
 WRITE_DEP = Depends(auth.require_scope("telegram:write", strict=True))

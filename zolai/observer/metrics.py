@@ -3,13 +3,14 @@ Metrics Collector for Zolai Services
 """
 
 from __future__ import annotations
+
 import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Optional
 
 import httpx
-from prometheus_client import Counter, Gauge, Histogram, Summary
+from prometheus_client import Counter, Gauge, Histogram
 
 logger = logging.getLogger(__name__)
 
@@ -32,28 +33,28 @@ CACHE_MISSES = Counter("zolai_cache_misses_total", "Cache misses", ["cache"])
 @dataclass
 class MetricsCollector:
     """Collects and exports metrics from services"""
-    
+
     services: list[str]
     client: Optional[httpx.AsyncClient] = None
     _running: bool = False
     _task: Optional[asyncio.Task] = None
-    
+
     async def initialize(self) -> None:
         self.client = httpx.AsyncClient(timeout=10.0)
-    
+
     async def start(self) -> None:
         if not self.client:
             await self.initialize()
         self._running = True
         self._task = asyncio.create_task(self._collect_loop())
         logger.info("Metrics collector started")
-    
+
     async def _collect_loop(self) -> None:
         while self._running:
             for service in self.services:
                 await self._collect_service_metrics(service)
             await asyncio.sleep(60)
-    
+
     async def _collect_service_metrics(self, service: str) -> None:
         try:
             if not self.client:
@@ -65,11 +66,11 @@ class MetricsCollector:
                 self._update_metrics(service, data)
         except Exception as e:
             logger.debug(f"Failed to collect metrics from {service}: {e}")
-    
+
     def _update_metrics(self, service: str, data: dict) -> None:
         # Update gauges from service data
         pass
-    
+
     async def stop(self) -> None:
         self._running = False
         if self._task:
@@ -92,8 +93,8 @@ def record_api_request(service: str, method: str, endpoint: str, status: int, la
 def record_translation(source_lang: str, target_lang: str, success: bool) -> None:
     """Record translation request"""
     TRANSLATION_REQUESTS.labels(
-        source_lang=source_lang, 
-        target_lang=target_lang, 
+        source_lang=source_lang,
+        target_lang=target_lang,
         status="success" if success else "error"
     ).inc()
 

@@ -3,7 +3,7 @@ Alert Manager for Zolai
 """
 
 from __future__ import annotations
-import asyncio
+
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -54,18 +54,18 @@ class Alert:
 
 class AlertManager:
     """Manages alerts and notifications"""
-    
+
     def __init__(self, notification_webhook: Optional[str] = None):
         self.rules: list[AlertRule] = []
         self.active_alerts: dict[str, Alert] = {}
         self.notification_webhook = notification_webhook
         self._client: Optional[httpx.AsyncClient] = None
-    
+
     async def initialize(self) -> None:
         import httpx
         self._client = httpx.AsyncClient(timeout=10.0)
         self._load_default_rules()
-    
+
     def _load_default_rules(self) -> None:
         """Load default alert rules"""
         self.rules = [
@@ -91,22 +91,22 @@ class AlertManager:
                 for_duration="5m"
             ),
         ]
-    
+
     def add_rule(self, rule: AlertRule) -> None:
         self.rules.append(rule)
-    
+
     async def evaluate(self, metrics: dict) -> list[Alert]:
         """Evaluate rules against metrics (simplified)"""
         new_alerts = []
         # In real implementation, evaluate PromQL conditions
         return new_alerts
-    
+
     async def fire_alert(self, alert: Alert) -> None:
         """Fire an alert"""
         self.active_alerts[alert.fingerprint] = alert
         await self._send_notification(alert)
         logger.warning(f"ALERT FIRED: {alert.rule_name} - {alert.message}")
-    
+
     async def resolve_alert(self, fingerprint: str) -> None:
         """Resolve an alert"""
         if fingerprint in self.active_alerts:
@@ -116,7 +116,7 @@ class AlertManager:
             del self.active_alerts[fingerprint]
             await self._send_notification(alert, resolved=True)
             logger.info(f"ALERT RESOLVED: {alert.rule_name}")
-    
+
     async def _send_notification(self, alert: Alert, resolved: bool = False) -> None:
         if not self.notification_webhook or not self._client:
             return
@@ -130,6 +130,6 @@ class AlertManager:
             })
         except Exception as e:
             logger.error(f"Failed to send notification: {e}")
-    
+
     def get_active_alerts(self) -> list[Alert]:
         return list(self.active_alerts.values())
