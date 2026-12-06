@@ -54,6 +54,8 @@ from ..api.role_requests_router import router as role_requests_router
 from ..api.security import SecurityHeadersMiddleware, cors_kwargs, get_cors_origins
 from ..api.teaching_router import router as teaching_router
 from ..api.telegram_router import router as telegram_router
+from ..api.ipa_router import router as ipa_router
+from ..api.ipa_router import router as ipa_router
 from ..api.tts import router as tts_router
 from ..api.tts_router import router as tts_synthesis_router
 from ..api.user_text_router import router as user_text_router
@@ -643,6 +645,8 @@ def create_app() -> FastAPI:
     # declaration, same anonymous bucket; also before the catch-all.
     app.include_router(mcp_root_router)
     app.include_router(telegram_router)
+    app.include_router(ipa_router)
+    app.include_router(ipa_router)
     # W6 OAuth 2.1 for the MCP endpoint — RFC 8414/9728 discovery documents +
     # /oauth/{register,authorize,token}. It sits outside /api/v1, so it is
     # declared public in ``rbac`` (core#15): the default-deny gate passes it
