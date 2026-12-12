@@ -1,10 +1,10 @@
 # Project Setup — zolai-core
 
 ## Stack
-- Python 3.12+, uv, FastAPI, SQLite
+- Python 3.14+, uv, FastAPI, SQLite
 
 ## Setup
-- `uv sync`
+- `uv sync --python 3.14` (3.14 interpreter)
 - Copy `.env.example` to `.env` if needed; set secrets via env vars.
 
 ## Development
@@ -12,7 +12,7 @@
 - `uv run python -m zolai.api.mcp_server` (stdio MCP)
 
 ## Validation
-- `uv run pytest`
+- `uv run pytest -q tests`
 - `uv run ruff check .`
 
 ## Notes
