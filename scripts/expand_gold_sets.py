@@ -112,7 +112,7 @@ def load_sentences_from_bible(limit: int = 500) -> list[dict]:
     cursor = conn.cursor()
 
     cursor.execute("""
-        SELECT zo_tdb77 as text, 'bible' as source, rowid as sentence_id
+        SELECT zo_tdb77 as text, 'bible' as source, ('bible_' || rowid) as sentence_id
         FROM bible_verses
         WHERE zo_tdb77 IS NOT NULL AND zo_tdb77 != ''
         ORDER BY RANDOM()
@@ -130,7 +130,7 @@ def load_sentences_from_dictionary(limit: int = 200) -> list[dict]:
     cursor = conn.cursor()
 
     cursor.execute("""
-        SELECT zolai as text, 'dictionary' as source, rowid as sentence_id
+        SELECT zolai as text, 'dictionary' as source, ('dictionary_' || rowid) as sentence_id
         FROM dictionary
         WHERE zolai IS NOT NULL AND zolai != ''
         ORDER BY RANDOM()
