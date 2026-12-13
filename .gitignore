@@ -47,3 +47,4 @@ report/zvs-scan*
 prisma/migrations/
 prisma/node_modules/
 =*
+!.env.dev.example
