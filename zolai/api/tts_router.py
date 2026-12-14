@@ -35,6 +35,15 @@ TTS_AUDIO_DIR = Path(os.environ.get("ZOLAI_TTS_AUDIO_DIR", "data/tts_audio")).re
 VOICES_DIR.mkdir(parents=True, exist_ok=True)
 TTS_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
 
+#: MMS-TTS model per API language code. Used when a client sends a friendly
+#: voice name (e.g. the studio/word-speaker default "zolai-default") instead of
+#: a full HuggingFace model id, so synthesis always picks a real model.
+MMS_MODEL_BY_LANGUAGE: dict[str, str] = {
+    "ctd": "facebook/mms-tts-ctd",
+    "en": "facebook/mms-tts-eng",
+    "my": "facebook/mms-tts-mya",
+}
+
 
 class SynthesisRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=5000)
@@ -77,14 +86,14 @@ async def tts_health():
         "engine": "piper-onnx + mms-tts",
         "available_voices": voice_count,
         "gpu_available": False,
-        "supported_languages": ["ctd", "en"],
+        "supported_languages": ["ctd", "en", "my"],
         "supported_formats": ["wav"],
     }
 
 
 @router.post("/synthesize", response_model=SynthesisResponse)
 async def synthesize(request: SynthesisRequest):
-    if request.language not in ["ctd", "en"]:
+    if request.language not in ["ctd", "en", "my"]:
         raise HTTPException(status_code=400, detail="Unsupported language")
     if request.format not in ["wav"]:
         raise HTTPException(status_code=400, detail="Only WAV format is supported")
@@ -101,19 +110,33 @@ async def synthesize(request: SynthesisRequest):
             logger.exception("TTS synthesis failed for voice=%s", request.voice)
             raise HTTPException(status_code=500, detail=f"Synthesis failed: {exc}")
     else:
-        # Fall back to MMS-TTS using model name as voice ID
+        # Fall back to MMS-TTS. Accept a full HuggingFace model id
+        # ("facebook/mms-tts-*"), or a friendly voice name such as the
+        # studio/word-speaker default "zolai-default", which resolves to the
+        # MMS model for the requested language so synthesis always works.
+        if "mms-tts-" in request.voice:
+            mms_model = request.voice
+        else:
+            mms_model = MMS_MODEL_BY_LANGUAGE.get(
+                request.language, f"facebook/mms-tts-{request.language}"
+            )
+        # MMS-TTS processor expects ISO 639-3 codes (ctd, eng, mya), not API codes (ctd, en, my).
+        _mms_lang = {"ctd": "ctd", "en": "eng", "my": "mya"}.get(request.language, request.language)
         try:
             wav_bytes = synthesize_mms(
                 text=request.text,
-                model_name=request.voice,
-                language=request.language,
+                model_name=mms_model,
+                language=_mms_lang,
                 speed=request.speed,
             )
         except Exception as exc:
-            logger.exception("TTS synthesis failed for model=%s", request.voice)
+            logger.exception("TTS synthesis failed for model=%s", mms_model)
             raise HTTPException(
                 status_code=500,
-                detail=f"Synthesis failed: {exc}. Voice '{request.voice}' not found as Piper model or MMS model.",
+                detail=(
+                    f"Synthesis failed: {exc}. Voice '{request.voice}' "
+                    f"(model '{mms_model}') could not be synthesized."
+                ),
             )
 
     # Content-addressed filename
