@@ -168,3 +168,55 @@ async def get_local_voice(voice_id: str):
         if v.id == voice_id:
             return v
     raise HTTPException(status_code=404, detail=f"Voice '{voice_id}' not found")
+
+
+# --- Explorer-compatible aliases (no /local segment) -----------------------
+
+def _voice_to_explorer(v: dict, provider: str) -> dict:
+    return {
+        "voice_key": v.get("id", ""),
+        "provider": provider,
+        "provider_voice_id": v.get("name", ""),
+        "style_default": None,
+        "is_active": True,
+        "legal_status": "unknown",
+        "legal_notes": None,
+        "publishable": True,
+    }
+
+
+@router.get("/voices")
+async def list_voices_explorer():
+    """Alias for /voices/local — matches the explorer's expected path.
+
+    Returns voices in the schema the explorer frontend expects:
+    { count, voices: [{ voice_key, provider, provider_voice_id, ... }] }
+    """
+    piper = discover_voices(VOICES_DIR)
+    mms = discover_mvoices()
+    voices = [_voice_to_explorer(v, "piper") for v in piper]
+    voices += [_voice_to_explorer(v, "mms") for v in mms]
+    return {"count": len(voices), "voices": voices}
+
+
+@router.get("/voices/{voice_key}")
+async def get_voice_explorer(voice_key: str):
+    """Alias for /voices/local/{voice_id} — matches the explorer's expected path."""
+    piper = discover_voices(VOICES_DIR)
+    mms = discover_mvoices()
+    for v in piper:
+        if v.get("id") == voice_key:
+            return _voice_to_explorer(v, "piper")
+    for v in mms:
+        if v.get("id") == voice_key:
+            return _voice_to_explorer(v, "mms")
+    raise HTTPException(status_code=404, detail=f"Voice '{voice_key}' not found")
+
+
+@router.get("/generations")
+async def list_tts_generations_api_v1():
+    """Empty generations list — no generations table exists yet.
+
+    Matches the explorer's expected schema: { count, generations: [] }.
+    """
+    return {"count": 0, "generations": []}
