@@ -25,7 +25,7 @@ class ProviderOut(BaseModel):
 
     catalog_id: str
     name: str
-    adapter: Literal["brain", "openai", "openrouter", "custom"]
+    adapter: Literal["brain", "openai", "openrouter", "custom", "mms"]
     base_url: str = ""
     models: list[str] = Field(default_factory=list)
     selected_model: str = ""
