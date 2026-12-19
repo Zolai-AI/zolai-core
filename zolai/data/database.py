@@ -213,6 +213,15 @@ class DatabaseManager:
             for col, sql in alters.items():
                 if col not in existing:
                     conn.execute(text(sql))
+            # Dictionary: add IPA phonetic column if the ORM model expects it
+            # but the trust-source DB predates the column.
+            dic_existing = {
+                c["name"] for c in inspector.get_columns("dictionary")
+            }
+            if "ipa" not in dic_existing:
+                conn.execute(
+                    text("ALTER TABLE dictionary ADD COLUMN ipa VARCHAR")
+                )
             conn.commit()
 
     def table_names(self) -> list[str]:
