@@ -13,11 +13,11 @@ from __future__ import annotations
 import logging
 import math
 import re
-from .. data import db
 from datetime import datetime, timedelta
 from typing import Any
 
 from ..config import config
+from ..data import db
 from ..shared.clock import now, stamp
 
 logger = logging.getLogger(__name__)

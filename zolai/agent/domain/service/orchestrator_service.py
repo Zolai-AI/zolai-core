@@ -8,12 +8,11 @@ Coordinates between Agent, AgentRun, ToolCall entities and their repositories.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, Optional
+from dataclasses import dataclass
+from typing import Any
 
 from ..model.entities.agent import Agent
 from ..model.entities.agent_run import AgentRun, RunStatus
-from ..model.entities.tool_call import ToolCall, ToolCallStatus
 from ..repository.agent_repository import AgentRepository
 from ..repository.agent_run_repository import AgentRunRepository
 
@@ -123,7 +122,11 @@ class OrchestratorService:
                     break
 
                 # Simplify and retry
-                validated_goal = f"{goal}\n\nPREVIOUS ATTEMPT FAILED:\n{verify_result.get('error', 'unknown error')}\n\nFix the issues and re-implement."
+                validated_goal = (
+                    f"{goal}\n\nPREVIOUS ATTEMPT FAILED:\n"
+                    f"{verify_result.get('error', 'unknown error')}\n\n"
+                    f"Fix the issues and re-implement."
+                )
 
             if error is None:
                 run.status = RunStatus("completed")

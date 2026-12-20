@@ -23,8 +23,8 @@ from .foundation import FOUNDATION_HANDLERS
 from .language import LANGUAGE_HANDLERS
 from .learning import LEARNING_HANDLERS
 from .learning_runs import LEARNING_RUN_HANDLERS
-from .telegram import HANDLERS as TELEGRAM_HANDLERS
 from .registry import SPECS, get_tool
+from .telegram import HANDLERS as TELEGRAM_HANDLERS
 from .types import ToolCall, ToolError, ToolErrorCode, ToolResult
 
 logger = logging.getLogger(__name__)

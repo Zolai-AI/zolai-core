@@ -5,7 +5,7 @@ Emitted when an Agent completes execution successfully.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 

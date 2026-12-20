@@ -38,12 +38,12 @@ from __future__ import annotations
 
 import json
 import os
-from .. data import db
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, cast
 
 from ..config import config
+from ..data import db
 from ..shared.clock import stamp
 
 #: Lanes scored by :func:`zolai.eval.evaluate`.

@@ -3,7 +3,6 @@ import hashlib
 import json
 import logging
 import re
-from .. data import db
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -12,6 +11,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from ..config import CrawlerConfig, Paths, config
+from ..data import db
 from ..shared.utils import RAW_DIR, USER_AGENT, ZolaiRecord, append_jsonl, is_zolai, zolai_density
 
 log = logging.getLogger(__name__)

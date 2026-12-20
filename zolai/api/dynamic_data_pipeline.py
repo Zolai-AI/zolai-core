@@ -11,10 +11,10 @@ Features:
 """
 
 import logging
-from .. data import db
 from datetime import datetime
 
 from ..config import config
+from ..data import db
 from .errors import internal_error_envelope
 
 logger = logging.getLogger(__name__)

@@ -8,10 +8,10 @@ Works WITH or WITHOUT Gemini:
 """
 
 import logging
-from .. data import db
 from dataclasses import asdict, dataclass
 
 from ..config import config
+from ..data import db
 
 logger = logging.getLogger(__name__)
 

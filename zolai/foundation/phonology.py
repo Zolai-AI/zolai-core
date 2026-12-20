@@ -12,11 +12,11 @@ Reference: data/syllable_data table, zolai-wiki tone sandhi rules.
 from __future__ import annotations
 
 import logging
-from .. data import db
 from dataclasses import dataclass, field
 from typing import Optional
 
 from ..config import config
+from ..data import db
 
 log = logging.getLogger(__name__)
 

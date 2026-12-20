@@ -12,9 +12,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.engine import Engine
 
 from ...data import db as _db
-from sqlalchemy.engine import Engine
 
 log = logging.getLogger(__name__)
 

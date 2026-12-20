@@ -46,8 +46,9 @@ from .learning import (
     LEARNING_TOOL_NAMES,
 )
 from .learning_runs import LEARNING_RUN_SPECS, LEARNING_RUN_TOOL_NAMES
-from .telegram import ALL_SPECS as TELEGRAM_SPECS, TOOL_NAMES as TELEGRAM_TOOL_NAMES_LIST
 from .render import render_many
+from .telegram import ALL_SPECS as TELEGRAM_SPECS
+from .telegram import TOOL_NAMES as TELEGRAM_TOOL_NAMES_LIST
 from .types import ToolSpec, ToolSpecError
 
 _OBJ = "object"

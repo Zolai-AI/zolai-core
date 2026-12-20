@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 import logging
-from .. data import db
 from typing import Any
 
 from ..config import config
+from ..data import db
 
 logger = logging.getLogger(__name__)
 

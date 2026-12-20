@@ -20,7 +20,11 @@ API_LATENCY = Histogram("zolai_api_latency_seconds", "API request latency", ["se
 API_IN_FLIGHT = Gauge("zolai_api_in_flight", "In-flight requests", ["service"])
 
 # Business metrics
-TRANSLATION_REQUESTS = Counter("zolai_translations_total", "Translation requests", ["source_lang", "target_lang", "status"])
+TRANSLATION_REQUESTS = Counter(
+    "zolai_translations_total",
+    "Translation requests",
+    ["source_lang", "target_lang", "status"],
+)
 DICTIONARY_LOOKUPS = Counter("zolai_dictionary_lookups_total", "Dictionary lookups", ["status"])
 LEARNING_SESSIONS = Counter("zolai_learning_sessions_total", "Learning sessions", ["status"])
 
