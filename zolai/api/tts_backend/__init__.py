@@ -12,18 +12,21 @@ missing, voice discovery simply reports no MMS voices and synthesis raises a
 clear install hint instead of breaking app startup or test collection.
 """
 
-from .piper_onnx import PiperOnnxVoice, synthesize_to_wav, discover_voices
+from .piper_onnx import PiperOnnxVoice, discover_voices, synthesize_to_wav
 
 try:
     from .mms_tts import MMSVoice, discover_mvoices, synthesize_mms
-except ImportError as _mms_exc:  # torch / transformers not installed ([ml] extra)
+except ImportError:  # torch / transformers not installed ([ml] extra)
 
     class MMSVoice:  # noqa: D101 - placeholder, raises on construction
         def __init__(self, *args, **kwargs):
+            # NOTE: no ``from <exc>`` chaining here: the except-block binding
+            # is deleted when the block exits, so referencing it at call time
+            # would raise NameError instead of the install hint below.
             raise ImportError(
                 "MMS-TTS requires the [ml] extra (torch, transformers). "
                 "Install with: pip install 'zolai[ml]'"
-            ) from _mms_exc
+            )
 
     def discover_mvoices():
         """Return no MMS voices when the [ml] extra is not installed."""
@@ -33,7 +36,7 @@ except ImportError as _mms_exc:  # torch / transformers not installed ([ml] extr
         raise ImportError(
             "MMS-TTS requires the [ml] extra (torch, transformers). "
             "Install with: pip install 'zolai[ml]'"
-        ) from _mms_exc
+        )
 
 __all__ = ["PiperOnnxVoice", "synthesize_to_wav", "discover_voices",
            "MMSVoice", "synthesize_mms", "discover_mvoices"]

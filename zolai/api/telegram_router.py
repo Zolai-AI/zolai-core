@@ -13,7 +13,7 @@ import logging
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -25,10 +25,10 @@ from ..data.models import (
     BotUserRecord,
 )
 from . import auth
+from .errors import api_error, internal_http_error
 
 READ_DEP = Depends(auth.require_scope("telegram:read", strict=True))
 WRITE_DEP = Depends(auth.require_scope("telegram:write", strict=True))
-from .errors import api_error
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +166,7 @@ def list_bots(
     db: Session = Depends(get_manager().get_session),
 ) -> list[BotListItem]:
     """List all configured Telegram bots."""
+    bots = db.execute(select(BotRecord)).scalars().all()
     return [
         BotListItem(
             id=b.id,
@@ -191,7 +192,10 @@ def create_bot(
         select(BotRecord).where(BotRecord.name == payload.name)
     ).scalar_one_or_none()
     if existing:
-        raise api_error(409, "BOT_EXISTS", f"Bot '{payload.name}' already exists")
+        raise HTTPException(
+            status_code=409,
+            detail=api_error("BOT_EXISTS", f"Bot '{payload.name}' already exists"),
+        )
 
     bot = BotRecord(
         name=payload.name,
@@ -220,8 +224,12 @@ def get_bot(
     db: Session = Depends(get_manager().get_session),
 ) -> BotResponse:
     """Get a single bot by ID."""
+    bot = db.get(BotRecord, bot_id)
     if not bot:
-        raise api_error(404, "BOT_NOT_FOUND", f"Bot id={bot_id} not found")
+        raise HTTPException(
+            status_code=404,
+            detail=api_error("BOT_NOT_FOUND", f"Bot id={bot_id} not found"),
+        )
     return _to_response(bot)
 
 
@@ -235,7 +243,10 @@ def update_bot(
     """Update a bot configuration."""
     bot = db.get(BotRecord, bot_id)
     if not bot:
-        raise api_error(404, "BOT_NOT_FOUND", f"Bot id={bot_id} not found")
+        raise HTTPException(
+            status_code=404,
+            detail=api_error("BOT_NOT_FOUND", f"Bot id={bot_id} not found"),
+        )
 
     data = payload.model_dump(exclude_unset=True)
     for field, value in data.items():
@@ -260,7 +271,10 @@ def delete_bot(
     """Delete a bot configuration (and stop it if running)."""
     bot = db.get(BotRecord, bot_id)
     if not bot:
-        raise api_error(404, "BOT_NOT_FOUND", f"Bot id={bot_id} not found")
+        raise HTTPException(
+            status_code=404,
+            detail=api_error("BOT_NOT_FOUND", f"Bot id={bot_id} not found"),
+        )
 
     mgr = _get_manager_service()
     if bot.status == "running":
@@ -281,7 +295,10 @@ def start_bot(
     """Start a Telegram bot."""
     bot = db.get(BotRecord, bot_id)
     if not bot:
-        raise api_error(404, "BOT_NOT_FOUND", f"Bot id={bot_id} not found")
+        raise HTTPException(
+            status_code=404,
+            detail=api_error("BOT_NOT_FOUND", f"Bot id={bot_id} not found"),
+        )
 
     mgr = _get_manager_service()
     try:
@@ -289,7 +306,14 @@ def start_bot(
         return BotActionResponse(ok=True, message="Bot started", status="running")
     except Exception as exc:
         logger.exception("Failed to start bot %d", bot_id)
-        raise api_error(500, "BOT_START_FAILED", str(exc))
+        raise internal_http_error(
+            exc,
+            logger=logger,
+            status_code=500,
+            operation="telegram.start_bot",
+            code="BOT_START_FAILED",
+            message="Failed to start bot.",
+        )
 
 
 @router.post("/bots/{bot_id}/stop", response_model=BotActionResponse)
@@ -301,7 +325,10 @@ def stop_bot(
     """Stop a running Telegram bot."""
     bot = db.get(BotRecord, bot_id)
     if not bot:
-        raise api_error(404, "BOT_NOT_FOUND", f"Bot id={bot_id} not found")
+        raise HTTPException(
+            status_code=404,
+            detail=api_error("BOT_NOT_FOUND", f"Bot id={bot_id} not found"),
+        )
 
     mgr = _get_manager_service()
     try:
@@ -309,7 +336,14 @@ def stop_bot(
         return BotActionResponse(ok=True, message="Bot stopped", status="stopped")
     except Exception as exc:
         logger.exception("Failed to stop bot %d", bot_id)
-        raise api_error(500, "BOT_STOP_FAILED", str(exc))
+        raise internal_http_error(
+            exc,
+            logger=logger,
+            status_code=500,
+            operation="telegram.stop_bot",
+            code="BOT_STOP_FAILED",
+            message="Failed to stop bot.",
+        )
 
 
 @router.post("/bots/{bot_id}/restart", response_model=BotActionResponse)
@@ -321,7 +355,10 @@ def restart_bot(
     """Restart a Telegram bot."""
     bot = db.get(BotRecord, bot_id)
     if not bot:
-        raise api_error(404, "BOT_NOT_FOUND", f"Bot id={bot_id} not found")
+        raise HTTPException(
+            status_code=404,
+            detail=api_error("BOT_NOT_FOUND", f"Bot id={bot_id} not found"),
+        )
 
     mgr = _get_manager_service()
     try:
@@ -329,7 +366,14 @@ def restart_bot(
         return BotActionResponse(ok=True, message="Bot restarted", status="running")
     except Exception as exc:
         logger.exception("Failed to restart bot %d", bot_id)
-        raise api_error(500, "BOT_RESTART_FAILED", str(exc))
+        raise internal_http_error(
+            exc,
+            logger=logger,
+            status_code=500,
+            operation="telegram.restart_bot",
+            code="BOT_RESTART_FAILED",
+            message="Failed to restart bot.",
+        )
 
 
 @router.get("/bots/{bot_id}/stats", response_model=BotStatsResponse)
@@ -341,7 +385,10 @@ def get_bot_stats(
     """Get live statistics for a bot."""
     bot = db.get(BotRecord, bot_id)
     if not bot:
-        raise api_error(404, "BOT_NOT_FOUND", f"Bot id={bot_id} not found")
+        raise HTTPException(
+            status_code=404,
+            detail=api_error("BOT_NOT_FOUND", f"Bot id={bot_id} not found"),
+        )
 
     mgr = _get_manager_service()
     live_stats = mgr.get_stats(bot_id) or {}
@@ -366,7 +413,10 @@ def list_bot_users(
     """List users who have interacted with a bot."""
     bot = db.get(BotRecord, bot_id)
     if not bot:
-        raise api_error(404, "BOT_NOT_FOUND", f"Bot id={bot_id} not found")
+        raise HTTPException(
+            status_code=404,
+            detail=api_error("BOT_NOT_FOUND", f"Bot id={bot_id} not found"),
+        )
 
     rows = db.execute(
         select(BotUserRecord).where(BotUserRecord.bot_id == str(bot_id)).order_by(

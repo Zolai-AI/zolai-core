@@ -27,6 +27,7 @@ to push a message through a running bot.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 import httpx
