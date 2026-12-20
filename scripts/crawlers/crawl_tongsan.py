@@ -96,7 +96,7 @@ with OUT.open("a", encoding="utf-8") as fout:
         text = f"{title}\n{content}".strip()
         if len(text) < 30: continue
         fout.write(json.dumps({"text": text, "title": title, "url": url,
-            "language": "zolai", "dialect": "tedim", "source": "tongsan.org",
+            "language": "ctd", "dialect": "tedim", "source": "tongsan.org",
             "topic": "news", "category": "sentence"}, ensure_ascii=False) + "\n")
         seen.add(url); saved += 1
         sys.stdout.write(f"\r  {i}/{len(all_links)} | saved={saved}   ")

@@ -127,7 +127,7 @@ with (COMBINED / "sentences.jsonl").open("a", encoding="utf-8") as fs, \
             if k_s not in seen_s:
                 seen_s.add(k_s)
                 fs.write(json.dumps({
-                    "text": zo_text, "language": "zolai", "dialect": "tedim",
+                    "text": zo_text, "language": "ctd", "dialect": "tedim",
                     "source": src_name, "topic": "religion", "category": "sentence"
                 }, ensure_ascii=False) + "\n")
                 added_s += 1

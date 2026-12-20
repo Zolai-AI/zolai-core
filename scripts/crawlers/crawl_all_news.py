@@ -85,7 +85,7 @@ def crawl_site(name: str, base: str, out_path: str) -> int:
                 if len(text) < 20: continue
                 fout.write(json.dumps({
                     "text": text, "title": title,
-                    "language": "zolai", "dialect": "tedim",
+                    "language": "ctd", "dialect": "tedim",
                     "source": name, "url": post.get("link",""),
                     "date": post.get("date",""), "wp_id": pid,
                     "topic": "news", "category": "sentence"

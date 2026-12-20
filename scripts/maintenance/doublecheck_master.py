@@ -192,7 +192,7 @@ def process_file(src: Path, schema: str) -> dict[str, int]:
                            "source": src.name, "reference": "", "category": "parallel"}
                     if write("p", rec, en + t): added["p"] += 1
                 elif t and len(t) >= 3:
-                    rec = {"text": t, "language": "zolai", "dialect": "tedim",
+                    rec = {"text": t, "language": "ctd", "dialect": "tedim",
                            "source": src.name, "topic": c(obj.get("topic", "general")), "category": "sentence"}
                     if write("s", rec, t): added["s"] += 1
 
@@ -269,7 +269,7 @@ def process_file(src: Path, schema: str) -> dict[str, int]:
                 title  = c(obj.get("title", ""))
                 if lyrics and len(lyrics) >= 10:
                     t = f"{title}\n{lyrics}" if title else lyrics
-                    rec = {"text": t, "language": "zolai", "dialect": "tedim",
+                    rec = {"text": t, "language": "ctd", "dialect": "tedim",
                            "source": "tedim_hymns", "topic": "religion", "category": "sentence"}
                     if write("s", rec, t): added["s"] += 1
 

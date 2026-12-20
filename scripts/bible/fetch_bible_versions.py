@@ -212,7 +212,7 @@ if total_fetched > 0:
             if k in seen: continue
             seen.add(k)
             f.write(json.dumps({
-                "text": text, "language": "zolai", "dialect": "tedim",
+                "text": text, "language": "ctd", "dialect": "tedim",
                 "source": "TBR17", "reference": ref,
                 "topic": "religion", "category": "sentence"
             }, ensure_ascii=False) + "\n")
