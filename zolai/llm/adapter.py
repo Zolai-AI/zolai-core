@@ -92,11 +92,9 @@ def sdk_family_for(row: Any) -> str:
     if hasattr(row, "get"):
         # dict row from DB
         explicit = str(row.get("sdk_family") or "").strip()
-        adapter = str(row.get("adapter") or "openai")
     else:
         # CatalogProvider dataclass entry
         explicit = str(getattr(row, "sdk_family", None) or "").strip()
-        adapter = str(row.adapter or "openai")
     if explicit:
         return explicit
     # All current adapters speak OpenAI-compatible /chat/completions.

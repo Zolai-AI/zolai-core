@@ -99,7 +99,11 @@ class Observer:
             except Exception as e:
                 SERVICE_HEALTH.labels(service=service.name).set(0)
                 ERROR_COUNTER.labels(service=service.name, error_type=type(e).__name__).inc()
-                await self._trigger_alert(service, "critical" if service.critical else "warning", f"Health check failed: {e}")
+                await self._trigger_alert(
+                    service,
+                    "critical" if service.critical else "warning",
+                    f"Health check failed: {e}",
+                )
 
             await asyncio.sleep(service.check_interval)
 

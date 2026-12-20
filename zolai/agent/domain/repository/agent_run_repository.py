@@ -5,7 +5,7 @@ Abstract base for persisting and retrieving AgentRun domain objects.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Optional
 
 from ..model.entities.agent_run import AgentRun
 

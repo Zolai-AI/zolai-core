@@ -23,8 +23,6 @@ import time
 from typing import Any, Iterable
 
 from sqlalchemy import text
-
-from ..data import db as _db
 from sqlalchemy.engine import Engine
 
 from zolai.rag.build import (
@@ -40,6 +38,8 @@ from zolai.rag.build import (
 )
 from zolai.rag.vectors import encode_embedding
 from zolai.shared.clock import stamp
+
+from ..data import db as _db
 
 log = logging.getLogger(__name__)
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from .. data import db
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +12,7 @@ from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
 from ..config import config
+from ..data import db
 
 app = typer.Typer(help="POS Annotation Tool for Zolai")
 console = Console()

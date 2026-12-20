@@ -13,13 +13,13 @@ word_usage. All expensive queries use @lru_cache for performance.
 from __future__ import annotations
 
 import logging
-from .. data import db
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Optional
 
 from ..config import config
+from ..data import db
 
 log = logging.getLogger(__name__)
 

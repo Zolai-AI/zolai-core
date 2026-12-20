@@ -11,10 +11,10 @@ from __future__ import annotations
 
 import logging
 import re
-from .. data import db
 from typing import Any
 
 from ..config import config
+from ..data import db
 
 logger = logging.getLogger(__name__)
 

@@ -40,14 +40,14 @@ from html import unescape
 from typing import Any, Iterator, Sequence
 
 from sqlalchemy import bindparam, text
-
-from ..data import db as _db
 from sqlalchemy.engine import Engine
 
 from zolai.learning.bible_pattern_learner import classify_clause, extract_structure
 from zolai.learning.discovery.evidence import EVIDENCE_TIER_MAP, upsert_evidence_bulk
 from zolai.shared.clock import stamp
 from zolai.shared.text import tokenize_words
+
+from ..data import db as _db
 
 # ── tunable constants (documented, not magic) ───────────────────────────────
 

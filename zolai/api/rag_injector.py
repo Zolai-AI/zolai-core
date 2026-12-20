@@ -7,7 +7,8 @@ and formats results as a structured context block truncated to max_tokens.
 
 import logging
 import re
-from .. data import db
+
+from ..data import db
 
 logger = logging.getLogger(__name__)
 

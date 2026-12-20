@@ -1,9 +1,9 @@
 """
 Add version tracking columns to existing tables for JSONL import pipeline.
 """
-from .. data import db
-
 from zolai.config import config
+
+from ..data import db
 
 DB_PATH = str(config.paths.zolai_db)
 

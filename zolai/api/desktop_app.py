@@ -109,8 +109,8 @@ def create_desktop_app() -> FastAPI:
     @app.get("/api/status")
     def api_status():
         """Detailed status for the Tauri frontend."""
-        from ..data import db
         from ..config import config
+        from ..data import db
 
         db_path = config.paths.zolai_db
         db_exists = db_path.exists()

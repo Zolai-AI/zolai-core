@@ -12,12 +12,12 @@ import time
 from typing import Any, NamedTuple
 
 from sqlalchemy import text
-
-from ..data import db as _db
 from sqlalchemy.exc import OperationalError
 
 from zolai.rag.vectors import encode_embedding
 from zolai.shared.clock import stamp
+
+from ..data import db as _db
 
 log = logging.getLogger(__name__)
 

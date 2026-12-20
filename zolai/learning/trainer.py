@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
-from .. data import db
 from typing import Any
 
 from ..config import config
+from ..data import db
 from ..shared.clock import stamp
 
 logger = logging.getLogger(__name__)

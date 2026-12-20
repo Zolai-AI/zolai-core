@@ -58,7 +58,6 @@ def normalize_text(text: str, *, language: str = "ctd") -> str:
     For canonical ZVS token normalization with provenance, use
     ``zolai.foundation.observation.normalize.normalize_tokens``.
     """
-    lang = _normalize_language(language)
     if not isinstance(text, str):
         text = str(text)
     # NFC keeps precomposed characters stable for TTS frontends.

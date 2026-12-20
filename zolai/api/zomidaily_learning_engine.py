@@ -15,10 +15,10 @@ Features:
 import json
 import logging
 import re
-from .. data import db
 from dataclasses import dataclass
 
 from ..config import config
+from ..data import db
 from .errors import internal_error_envelope
 
 logger = logging.getLogger(__name__)
