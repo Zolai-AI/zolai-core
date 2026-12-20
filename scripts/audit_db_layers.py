@@ -68,7 +68,6 @@ def py_files(base: Path):
 def scan_file(path: Path) -> dict:
     rel = str(path.relative_to(REPO_ROOT))
     findings: list[dict] = []
-    in_docstring = False
     for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         stripped = line.strip()
         if stripped.startswith("#"):

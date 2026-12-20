@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from zolai.tts import (
     DIGRAPHS,
-    TONE_DIACRITICS,
     VOWELS,
     g2p,
     graphemes,

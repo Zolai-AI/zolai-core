@@ -277,7 +277,7 @@ def test_learning_stream_result_part(client, data_db, monkeypatch) -> None:
 
 
 def test_stream_routes_are_classified() -> None:
-    app = create_app()
+    create_app()
     assert ("POST", "/api/v1/assistant/chat/stream") in rbac.PUBLIC_ROUTES
     assert ("POST", "/api/v1/learning/run/stream") in rbac.PUBLIC_ROUTES
     assert "/api/v1/assistant/chat/stream" in rbac.PUBLIC_CHAT_PATHS
