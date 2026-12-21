@@ -64,6 +64,38 @@ class ZolaiRecord:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+# Language code normalization
+# ══════════════════════════════════════════════════════════════════════════════
+#: ``ctd`` is the ISO 639-3 code for Tedim (Tedim Zolai / Zomi). All other
+#: spellings are aliases that normalize to ``ctd``. Non-Zolai codes are
+#: preserved as-is so they are not run through the Zolai bridge/respell pipeline.
+LANGUAGE_ALIASES = {
+    "ctd": "ctd",
+    "ted": "ctd",
+    "tedim": "ctd",
+    "zolai": "ctd",
+    "zomi": "ctd",
+    "zo": "ctd",
+    "pau": "ctd",
+    "zom": "ctd",
+}
+ZOLAI_LANGUAGE_CODES = frozenset(LANGUAGE_ALIASES)
+
+
+def normalize_language(language, default="ctd"):
+    """Normalize any accepted Zolai language spelling to the canonical ``ctd``.
+
+    Zolai aliases (``ted``, ``zolai``, ``zomi`` …) map to ``ctd``. Empty input
+    falls back to ``default`` (``ctd``). Non-Zolai codes (``en``, ``my``) are
+    preserved as-is.
+    """
+    if not language:
+        return default
+    key = str(language).strip().lower().replace("_", "-")
+    return LANGUAGE_ALIASES.get(key, key)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 # Normalizer (LT Tuang / ZCLS standard)
 # ══════════════════════════════════════════════════════════════════════════════
 
