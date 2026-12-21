@@ -79,6 +79,7 @@ dependencies = [
     "mistralai>=1.0",
     "python-multipart>=0.0.34",
     "onnxruntime>=1.32.0",
+    "redis>=8.2.0",
 ]
 
 [project.optional-dependencies]
@@ -194,3 +195,8 @@ select = ["E", "F", "W", "I"]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
