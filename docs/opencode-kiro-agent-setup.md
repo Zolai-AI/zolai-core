@@ -2,13 +2,17 @@
 
 How to invoke the OpenCode CLI and Kiro CLI from an OpenBot agent context.
 
-Status: approved. Owner: orchestra.
+Status: **approved, active**. Owner: Peter (orchestra support).
+
+Last updated: 2026-12-21
 
 ---
 
 ## Purpose
 
 Give agents a single reference for running `opencode` and `kiro` commands from the OpenBot agent working directory, including env vars, model selection, and reasoning effort.
+
+Everything runs on peter-pa. Agents do not connect to pcore-server.
 
 ---
 
@@ -87,7 +91,26 @@ Typical Kiro commands (context-dependent): `kiro run`, `kiro task`, `kiro invoke
 - No secrets in commands, output, or commit messages.
 - No direct `sqlite3.connect` in `zolai/` code.
 - No push/PR/merge/release without Peter's OK (`push-pr-release-runbook.md`).
-- No deploy without Peter's explicit OK.
+- No deploy to pcore-server by agents.
+- No unattended SSH, port 22, EC2 security group, or sshd changes.
+
+---
+
+## 5. Example: agent app-dev invocation
+
+```bash
+# From the app root on peter-pa
+cd /home/ubuntu/zolai-ai/zolai-core
+
+# Run agent to build a feature
+opencode run \
+  --prompt "Implement feature X following AGENT_APP_DEV_LOOP.md" \
+  --model nvidia/nemotron-3.5-super-vl-120b-a12b \
+  --reasoning-effort high
+
+# Or via Kiro for multi-repo coordination
+kiro run --task "coordinate app build across zolai-core and pcore-openbot-ops"
+```
 
 ---
 
@@ -95,3 +118,4 @@ Typical Kiro commands (context-dependent): `kiro run`, `kiro task`, `kiro invoke
 
 - `docs/AGENT_APP_DEV_LOOP.md` — agent app-dev loop contract
 - `pcore-openbot-ops/kiro-shim/README.md` — kiro-shim topology and verify
+

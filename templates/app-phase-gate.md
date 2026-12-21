@@ -2,14 +2,14 @@
 
 Use one checklist per phase. Every item must pass before the phase is complete. Record evidence for each gate (evidence format: see `docs/AGENT_APP_DEV_LOOP.md` §5).
 
-App: <app-name>    Phase: <PLAN\|DESIGN\|BUILD\|TEST\|REVIEW\|DEPLOY\|OPERATE>    Date: <ISO-8601 UTC>
+App: <app-name>    Phase: <PLAN\|DESIGN\|BUILD\|TEST\|REVIEW\|DEPLOY-PREPARE\|OPERATE>    Date: <ISO-8601 UTC>
 
 ---
 
 ## PLAN gate
 
 - [ ] `templates/app-requirements.md` complete (all sections filled)
-- [ ] App owner named
+- [ ] App owner named (Peter or designated agent)
 - [ ] Success test defined (pass/fail command identified)
 - [ ] Evidence recorded
 
@@ -41,11 +41,12 @@ App: <app-name>    Phase: <PLAN\|DESIGN\|BUILD\|TEST\|REVIEW\|DEPLOY\|OPERATE>  
 - [ ] PR ready (per `push-pr-release-runbook.md`)
 - [ ] Evidence recorded
 
-## DEPLOY gate
+## DEPLOY-PREPARE gate
 
 - [ ] Peter's explicit OK recorded
+- [ ] Deploy package commands documented (`pcore-openbot-ops/deploy-readiness/`)
 - [ ] Rollback plan prepared
-- [ ] Smoke test green (pass)
+- [ ] Smoke test / health check URL identified
 - [ ] Evidence recorded
 
 ## OPERATE gate
@@ -68,5 +69,6 @@ All gates PLAN → OPERATE pass + smoke test green ⇒ app is ready-to-use.
 | BUILD | | | | |
 | TEST | | | | |
 | REVIEW | | | | |
-| DEPLOY | | | | |
+| DEPLOY-PREPARE | | | | |
 | OPERATE | | | | |
+

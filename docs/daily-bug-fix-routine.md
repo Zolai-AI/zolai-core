@@ -2,13 +2,17 @@
 
 Daily issue monitoring and bounded-scope fix workflow for OpenBot / zolai-ai apps.
 
-Status: approved. Owner: orchestra.
+Status: **approved, active**. Owner: Peter (orchestra support).
+
+Last updated: 2026-12-21
 
 ---
 
 ## Purpose
 
 Keep apps healthy by fixing a bounded number of monitored issues each day, testing each fix, committing, and reporting. Escalate critical / security issues to Peter.
+
+Everything runs autonomously on peter-pa. Agents do not deploy to pcore-server during the daily routine.
 
 ---
 
@@ -20,7 +24,7 @@ Keep apps healthy by fixing a bounded number of monitored issues each day, testi
 
 ---
 
-## Daily workflow
+## Daily workflow (agent-autonomous on peter-pa)
 
 1. **Scan issues.** Review the monitored issue tracker and fix queue for new or open bugs.
 2. **Triage severity.** Classify each issue (critical / high / medium / low). Security issues are always critical.
@@ -54,6 +58,7 @@ Record one row per fix:
 ## Escalation
 
 Escalate to Peter immediately for:
+
 - Critical or security issues
 - Any issue exceeding the daily bound of 5
 - Any hard-limit hit (no Peter OK for deploy, secrets found, direct sqlite3, push/PR/merge/release without OK)
@@ -74,3 +79,4 @@ End-of-day report (to Peter / team):
 - Evidence refs + commit SHAs
 - Escalations (if any)
 - Remaining open issues carried to tomorrow
+

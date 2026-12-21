@@ -11,9 +11,10 @@ Status: draft → approved (PLAN gate)
 | Field | Value |
 |-------|-------|
 | App name | |
-| Owner (agent / human) | |
+| Owner (Peter / agent / human) | |
 | Created | (ISO-8601 UTC) |
 | Repo / path | |
+| Branch | |
 
 ---
 
@@ -41,18 +42,22 @@ One paragraph: what the app does, who it serves, and why it exists.
 
 ## 5. Tech stack
 
-- Language / runtime:
-- Framework:
-- Database / store:
-- Deployment target:
-- CLI / tooling:
+| Concern | Choice |
+|-------|--------|
+| Language / runtime | |
+| Framework | |
+| Database / store | |
+| Deployment target | |
+| CLI / tooling | |
+| Test runner | |
+| Linter | |
 
 ---
 
 ## 6. Data model
 
 | Entity | Fields | Notes |
-|-------|--------|-------|
+|---|--------|-------|
 | | | |
 
 (Attach or link the schema diagram / DDL if applicable.)
@@ -68,7 +73,7 @@ One paragraph: what the app does, who it serves, and why it exists.
 
 ---
 
-## 8. Auth
+## 8. Auth & secrets
 
 - Authentication method:
 - Authorization model (roles / scopes):
@@ -78,8 +83,13 @@ One paragraph: what the app does, who it serves, and why it exists.
 
 ## 9. Deployment target
 
-- Target host / environment:
-- Rollback target (previous version / backup):
+| Item | Value |
+|------|-------|
+| Target host / environment | |
+| Rollback target (previous version / backup) | |
+| Systemd unit name | |
+| Health check URL | |
+| Port | |
 
 ---
 
@@ -106,3 +116,4 @@ The success test must be a runnable command with a pass/fail result.
 
 - Requirements reviewed by: __________  Date: __________
 - PLAN gate passed: ☐
+
