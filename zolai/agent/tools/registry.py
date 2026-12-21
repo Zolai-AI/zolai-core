@@ -46,6 +46,7 @@ from .learning import (
     LEARNING_TOOL_NAMES,
 )
 from .learning_runs import LEARNING_RUN_SPECS, LEARNING_RUN_TOOL_NAMES
+from .linguistic import LINGUISTIC_SPECS, LINGUISTIC_TOOL_NAMES
 from .render import render_many
 from .telegram import ALL_SPECS as TELEGRAM_SPECS
 from .telegram import TOOL_NAMES as TELEGRAM_TOOL_NAMES_LIST
@@ -169,6 +170,12 @@ PUBLIC_TOOLS: tuple[str, ...] = (
     "grammar_check",
     "dictionary_lookup",
     "verse_lookup",
+    "dictionary_search",
+    "sentences_check",
+    "zolai_to_ipa",
+    "ipa_to_zolai",
+    "ipa_round_trip",
+    "pos_list",
 ) + MYANMAR_TOOLS
 
 #: The anonymous subset of :data:`PUBLIC_TOOLS` (the assistant's public set).
@@ -179,6 +186,12 @@ ANONYMOUS_TOOLS: frozenset[str] = frozenset(
         "word_evidence",
         "verse_lookup",
         "grammar_check",
+        "dictionary_search",
+        "sentences_check",
+        "zolai_to_ipa",
+        "ipa_to_zolai",
+        "ipa_round_trip",
+        "pos_list",
         *MYANMAR_TOOLS,
     }
 )
@@ -190,6 +203,16 @@ ADMIN_TOOLS: tuple[str, ...] = (
     "kb_research",
     "review_queue_submit",
     "provider_status",
+    "dictionary_add",
+    "dictionary_update",
+    "dictionary_delete",
+    "sentences_verify",
+    "gemini_generate",
+    "tts_synthesize",
+    "stt_transcribe",
+    "ipa_word_set",
+    "pos_create",
+    "pos_update",
 ) + LEARNING_RUN_TOOL_NAMES + tuple(TELEGRAM_TOOL_NAMES_LIST)
 
 #: Optional network tool (handler-gated on env + engine mode).
@@ -302,6 +325,10 @@ SPECS: dict[str, ToolSpec] = {
     # very functions their REST twins call (zolai/agent/tools/language.py).
     # Member tier only; the anonymous set is untouched.
     **LANGUAGE_SPECS,
+    # B1b — the linguistic platform family: dictionary/search/sentences/generate/
+    # tts/stt/ipa as tiered MCP tools (public/member/admin).  Public reads are
+    # in ANONYMOUS_TOOLS; admin writes are in ADMIN_TOOLS.
+    **LINGUISTIC_SPECS,
     # The learning family: study/quiz/SRS/ngram reads (member+) plus the
     # SM-2 and corpus contribution write-back channels, which are admin-only
     # specs (zolai/agent/tools/learning.py) — the member list stays read-only.
