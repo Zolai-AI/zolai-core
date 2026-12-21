@@ -5,39 +5,287 @@ project:
   type: api
   category: ai-platform
   owner: Zolai-AI
+  description: 'Python toolkit and RAG Knowledge Brain for Zolai.
 
-  description: >
-    Python toolkit and RAG Knowledge Brain for Zolai.
-
+    '
 version:
   current: 2.0.0
   channel: dev
   release_name: genesis
-  build_number: 001
-
+  build_number: 1
 lifecycle:
-  stage: development
+  stage: production
   status: active
   started: 2024-01-01
-  updated: 2026-11-23
-
+  updated: '2026-12-22'
 repository:
   url: git@github.com:Zolai-AI/zolai-core.git
   branch: main
   provider: github
   visibility: public
-
 stack:
   languages:
-    - python
+  - python
   frameworks:
-    - fastapi
-    - hono?
+  - fastapi
+  - hono?
   package_manager: uv
   runtime: python
-
 ai:
   assistant: cursor
   context_dir: context/
   entry_point: AGENTS.md
   rules: []
+orchestra:
+  route: core
+  max_iterations: 8
+  plan_only: false
+  sdlc_phases: 7
+  sdlc_phases_list:
+  - name: PLAN
+    agents:
+    - ai-trigger
+    - product-owner
+    - architect
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: DESIGN
+    agents:
+    - architect
+    - tech-lead
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: BUILD
+    agents:
+    - coding-agent
+    - engineer
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: TEST
+    agents:
+    - qa-agent
+    - auto-retry
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: REVIEW
+    agents:
+    - review-agent
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: DEPLOY
+    agents:
+    - release-agent
+    - release-manager
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: OPERATE
+    agents:
+    - sre-agent
+    - sre-agent-2
+    - on-call-engineer
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  agent_tool_access:
+    ai-trigger:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    product-owner:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    architect:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    tech-lead:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    coding-agent:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    engineer:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    qa-agent:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    auto-retry:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    review-agent:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    release-agent:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    release-manager:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    sre-agent:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    sre-agent-2:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+    on-call-engineer:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  token_budgets:
+    planner: 10000
+    implementer: 30000
+    verifier: 15000
+    reviewer: 8000
+    cycle: 63000
+  phases:
+  - name: PLAN
+    agent: ai-trigger
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: DESIGN
+    agent: architect
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: BUILD
+    agent: coding-agent
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: TEST
+    agent: qa-agent
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: REVIEW
+    agent: review-agent
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: DEPLOY
+    agent: release-agent
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent
+  - name: OPERATE
+    agent: sre-agent
+    tools:
+    - read
+    - write
+    - bash
+    - web_search
+    - web_fetch
+    - subagent

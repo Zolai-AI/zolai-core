@@ -20,3 +20,24 @@ This repo includes the fully autonomous Agent App-Dev Loop (7-phase SDLC):
 - **CLI setup**: `docs/opencode-kiro-agent-setup.md` — OpenCode/Kiro CLI invocation from agent context
 
 Agents run this loop autonomously when Peter says "create app like X", "improve", or "fix daily bugs". Deploy executes when Peter says "deploy now".
+
+---
+
+## 7-Phase SDLC — Full Agent Tool Access
+
+All SDLC agents have **full tool access** (not readonly):
+
+| Phase | Agents | Tools |
+|-------|--------|-------|
+| PLAN | ai-trigger, product-owner, architect | read, write, bash, web_search, web_fetch, subagent |
+| DESIGN | architect, tech-lead | read, write, bash, web_search, web_fetch, subagent |
+| BUILD | coding-agent, engineer | read, write, bash, web_search, web_fetch, subagent |
+| TEST | qa-agent, auto-retry | read, write, bash, web_search, web_fetch, subagent |
+| REVIEW | review-agent | read, write, bash, web_search, web_fetch, subagent |
+| DEPLOY | release-agent, release-manager | read, write, bash, web_search, web_fetch, subagent |
+| OPERATE | sre-agent, sre-agent-2, on-call-engineer | read, write, bash, web_search, web_fetch, subagent |
+
+No agent is limited to readonly. All 14 SDLC agents can read, write, execute, search, and fetch autonomously.
+
+Orchestration loop: PLAN → DESIGN → BUILD → TEST → REVIEW → DEPLOY → OPERATE (strict order).
+Each phase gate must pass before the next phase starts.

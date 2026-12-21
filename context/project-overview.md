@@ -204,3 +204,21 @@ This repo also hosts the **Agent App-Dev Loop** — a fully autonomous agent-dri
 - **CLI setup**: `docs/opencode-kiro-agent-setup.md` — OpenCode/Kiro CLI for agents
 
 Agents execute this loop autonomously on peter-pa, and deploy to pcore-server when Peter says "deploy now".
+
+---
+
+## 7-Phase SDLC — Full Agent Tool Access
+
+All SDLC agents have **full tool access** (not readonly):
+
+| Phase | Agents |
+|-------|--------|
+| PLAN | ai-trigger, product-owner, architect |
+| DESIGN | architect, tech-lead |
+| BUILD | coding-agent, engineer |
+| TEST | qa-agent, auto-retry |
+| REVIEW | review-agent |
+| DEPLOY | release-agent, release-manager |
+| OPERATE | sre-agent, sre-agent-2, on-call-engineer |
+
+No agent is limited to readonly. All 14 SDLC agents can read, write, execute, search, and fetch autonomously.
