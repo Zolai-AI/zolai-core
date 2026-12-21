@@ -28,8 +28,6 @@ from pathlib import Path
 from typing import Any, Callable
 
 from sqlalchemy import text
-
-from ..data import db as _db
 from sqlalchemy.engine import Engine
 
 from zolai.config import config
@@ -60,6 +58,8 @@ from zolai.learning.safety import (
     sha256_file,
     verify_backup,
 )
+
+from ..data import db as _db
 
 REPORTS_DIR = config.paths.root / "data" / "reports"
 DEFAULT_BACKUP_SUBDIR = "backups"

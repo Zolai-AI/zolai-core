@@ -10,8 +10,8 @@ Runs three checks:
 
 import logging
 import re
-from .. data import db
 
+from ..data import db
 from .zvs_strict import check_response as zvs_check_response
 
 logger = logging.getLogger(__name__)

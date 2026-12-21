@@ -13,12 +13,12 @@ from typing import Any
 
 from sqlalchemy import text
 
-from ...data import db as _db
-
 from zolai.data.corpus_clean import clean_value
 from zolai.foundation.observation.pipeline import build_observations as build_observation
 from zolai.learning.discovery import build_morphology_hypotheses, build_pos_hypotheses
 from zolai.learning.incremental.change_detector import _get_table_for_source
+
+from ...data import db as _db
 
 log = logging.getLogger(__name__)
 

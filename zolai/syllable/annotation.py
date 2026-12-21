@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import argparse
 import json
-from .. data import db
 import sys
 from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from ..data import db
 from .rules import (
     DIGRAPHS,
     DIPHTHONGS,

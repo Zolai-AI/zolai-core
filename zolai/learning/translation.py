@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
-from .. data import db
 from typing import Any
 
 from ..config import config
+from ..data import db
 from ..monitoring import record_operation
 from ..monitoring.metrics import WORDS_TRANSLATED
 from ..shared.clock import stamp

@@ -12,12 +12,10 @@ from __future__ import annotations
 
 import io
 import wave
-from pathlib import Path
-from typing import Any
 
 import numpy as np
 import torch
-from transformers import AutoModelForTextToSpectrogram, AutoProcessor
+from transformers import AutoProcessor
 from transformers.models.vits.modeling_vits import VitsModel
 
 
@@ -71,7 +69,6 @@ class MMSVoice:
 
         # Apply speed adjustment by resampling if needed
         if speed != 1.0:
-            import scipy.signal
 
             new_length = int(len(audio) / speed)
             audio = np.interp(

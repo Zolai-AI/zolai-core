@@ -17,7 +17,6 @@ import io
 import json
 import logging
 import wave
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -37,11 +36,11 @@ DEFAULT_PHONEME_ID_MAP: dict[str, int] = {
     "p": 16, "q": 17, "r": 18, "s": 19, "t": 20, "u": 21, "v": 22,
     "w": 23, "x": 24, "y": 25, "z": 26,
     "aa": 27, "ae": 28, "ah": 29, "ao": 30, "aw": 31, "ay": 32,
-    "b": 33, "ch": 34, "d": 35, "dh": 36, "eh": 37, "er": 38, "ey": 39,
-    "f": 40, "g": 41, "hh": 42, "ih": 43, "iy": 44, "jh": 45, "k": 46,
-    "l": 47, "m": 48, "n": 49, "ng": 50, "ow": 51, "oy": 52, "p": 53,
-    "r": 54, "s": 55, "sh": 56, "t": 57, "th": 58, "uh": 59, "uw": 60,
-    "v": 61, "w": 62, "y": 63, "z": 64, "zh": 65,
+    "ch": 34, "dh": 36, "eh": 37, "er": 38, "ey": 39,
+    "hh": 42, "ih": 43, "iy": 44, "jh": 45,
+    "ng": 50, "ow": 51, "oy": 52,
+    "sh": 56, "th": 58, "uh": 59, "uw": 60,
+    "zh": 65,
 }
 
 

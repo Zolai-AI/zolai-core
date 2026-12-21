@@ -9,11 +9,11 @@ caching, and search analytics.
 from __future__ import annotations
 
 import logging
-from .. data import db
 import time
 from typing import Any
 
 from ..config import config
+from ..data import db
 
 logger = logging.getLogger(__name__)
 
