@@ -33,6 +33,11 @@ from ..api.auth_middleware import ApiKeyMiddleware
 from ..api.auth_session_router import router as auth_session_router
 from ..api.bible_alias_router import router as bible_alias_router
 from ..api.contributions_router import router as contributions_router
+from ..api.admin_router import router as admin_router
+from ..api.dictionary_router import router as dictionary_router
+from ..api.search_router import router as search_router
+from ..api.sentences_router import router as sentences_router
+from ..api.gemini_router import router as gemini_router
 from ..api.desktop_router import router as desktop_router
 from ..api.errors import api_error, internal_http_error
 from ..api.foundation_router import router as foundation_router
@@ -612,6 +617,12 @@ def create_app() -> FastAPI:
     # Local model voices (Onix, Piper, etc.) — registered before the catch-all.
     app.include_router(voices_router)
     app.include_router(word_engine_router)
+    # Linguistic platform routers — public reads, admin writes — BEFORE the catch-all.
+    app.include_router(dictionary_router)
+    app.include_router(search_router)
+    app.include_router(sentences_router)
+    app.include_router(gemini_router)
+    app.include_router(admin_router)
     app.include_router(contributions_router)
     app.include_router(learning_agents_router)
     # Learning tools — consensus / metrics / corpus / finetuning plus the

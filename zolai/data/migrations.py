@@ -3031,6 +3031,10 @@ def run_all_migrations(mgr: DatabaseManager) -> dict[str, Any]:
         "ngram_schema": ensure_ngram_schema(mgr),
         "telegram_bot_tables": create_telegram_bot_tables(mgr),
         "telegram_bot_indexes": create_telegram_bot_indexes(mgr),
+        "pos_entries_table": create_pos_entries_table(mgr),
+        "sentence_checks_table": create_sentence_checks_table(mgr),
+        "meaning_selections_table": create_meaning_selections_table(mgr),
+        "meaning_feedback_table": create_meaning_feedback_table(mgr),
     }
 
 
@@ -3074,6 +3078,196 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# ---------------------------------------------------------------------------
+# Linguistic platform tables — dictionary/POS/sentence/translation-pair
+# Additive only: CREATE TABLE IF NOT EXISTS; no DROP / RENAME / ALTER.
+# ---------------------------------------------------------------------------
+
+POS_ENTRIES_DDL = """
+CREATE TABLE IF NOT EXISTS pos_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tag TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL,
+    description TEXT,
+    zvs_example TEXT,
+    example_gloss TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
+)
+"""
+
+SENTENCE_CHECKS_DDL = """
+CREATE TABLE IF NOT EXISTS sentence_checks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    zolai_text TEXT NOT NULL,
+    english_text TEXT,
+    direction TEXT NOT NULL DEFAULT 'zo-en',
+    zvs_compliant INTEGER NOT NULL DEFAULT 0,
+    sov_valid INTEGER NOT NULL DEFAULT 0,
+    gemini_verdict TEXT,
+    gemini_confidence REAL,
+    review_status TEXT NOT NULL DEFAULT 'pending_review',
+    reviewed_by TEXT,
+    reviewed_at TEXT,
+    reviewer_notes TEXT,
+    source TEXT NOT NULL DEFAULT 'api',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
+)
+"""
+
+MEANING_SELECTIONS_DDL = """
+CREATE TABLE IF NOT EXISTS meaning_selections (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id INTEGER NOT NULL,
+    meaning TEXT NOT NULL,
+    selected_by TEXT,
+    selected_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
+)
+"""
+
+MEANING_FEEDBACK_DDL = """
+CREATE TABLE IF NOT EXISTS meaning_feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id INTEGER NOT NULL,
+    meaning TEXT NOT NULL,
+    feedback TEXT NOT NULL,
+    submitted_by TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
+    addressed INTEGER NOT NULL DEFAULT 0,
+    addressed_at TEXT,
+    addressed_by TEXT
+)
+"""
+
+
+def create_pos_entries_table(mgr: DatabaseManager) -> dict[str, Any]:
+    """Create the ``pos_entries`` table (POS management registry)."""
+    from sqlalchemy import inspect as sa_inspect
+
+    inspector = sa_inspect(mgr.engine)
+    existing = set(inspector.get_table_names())
+
+    if "pos_entries" in existing:
+        return {"created": [], "skipped": ["pos_entries (already exists)"], "errors": []}
+
+    try:
+        with mgr.engine.begin() as conn:
+            conn.execute(text(POS_ENTRIES_DDL))
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_pos_entries_tag_active "
+                    "ON pos_entries(tag, active)"
+                )
+            )
+        return {"created": ["pos_entries"], "skipped": [], "errors": []}
+    except Exception as exc:
+        return {"created": [], "skipped": [], "errors": [f"pos_entries: {exc}"]}
+
+
+def create_sentence_checks_table(mgr: DatabaseManager) -> dict[str, Any]:
+    """Create the ``sentence_checks`` table (sentence/translation-pair check)."""
+    from sqlalchemy import inspect as sa_inspect
+
+    inspector = sa_inspect(mgr.engine)
+    existing = set(inspector.get_table_names())
+
+    if "sentence_checks" in existing:
+        return {
+            "created": [],
+            "skipped": ["sentence_checks (already exists)"],
+            "errors": [],
+        }
+
+    try:
+        with mgr.engine.begin() as conn:
+            conn.execute(text(SENTENCE_CHECKS_DDL))
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_sentence_checks_review_status "
+                    "ON sentence_checks(review_status)"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_sentence_checks_created "
+                    "ON sentence_checks(created_at)"
+                )
+            )
+        return {"created": ["sentence_checks"], "skipped": [], "errors": []}
+    except Exception as exc:
+        return {"created": [], "skipped": [], "errors": [f"sentence_checks: {exc}"]}
+
+
+def create_meaning_selections_table(mgr: DatabaseManager) -> dict[str, Any]:
+    """Create the ``meaning_selections`` table (per-meaning correct-answer votes)."""
+    from sqlalchemy import inspect as sa_inspect
+
+    inspector = sa_inspect(mgr.engine)
+    existing = set(inspector.get_table_names())
+
+    if "meaning_selections" in existing:
+        return {
+            "created": [],
+            "skipped": ["meaning_selections (already exists)"],
+            "errors": [],
+        }
+
+    try:
+        with mgr.engine.begin() as conn:
+            conn.execute(text(MEANING_SELECTIONS_DDL))
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_meaning_selections_entry "
+                    "ON meaning_selections(entry_id)"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_meaning_selections_meaning "
+                    "ON meaning_selections(entry_id, meaning)"
+                )
+            )
+        return {"created": ["meaning_selections"], "skipped": [], "errors": []}
+    except Exception as exc:
+        return {"created": [], "skipped": [], "errors": [f"meaning_selections: {exc}"]}
+
+
+def create_meaning_feedback_table(mgr: DatabaseManager) -> dict[str, Any]:
+    """Create the ``meaning_feedback`` table (per-meaning free-text feedback)."""
+    from sqlalchemy import inspect as sa_inspect
+
+    inspector = sa_inspect(mgr.engine)
+    existing = set(inspector.get_table_names())
+
+    if "meaning_feedback" in existing:
+        return {
+            "created": [],
+            "skipped": ["meaning_feedback (already exists)"],
+            "errors": [],
+        }
+
+    try:
+        with mgr.engine.begin() as conn:
+            conn.execute(text(MEANING_FEEDBACK_DDL))
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_meaning_feedback_entry "
+                    "ON meaning_feedback(entry_id)"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_meaning_feedback_addressed "
+                    "ON meaning_feedback(addressed)"
+                )
+            )
+        return {"created": ["meaning_feedback"], "skipped": [], "errors": []}
+    except Exception as exc:
+        return {"created": [], "skipped": [], "errors": [f"meaning_feedback: {exc}"]}
+
 
 # Phase 6 — Knowledge Graph tables (additive IF NOT EXISTS)
 def create_kg_tables(engine: Engine) -> list[str]:

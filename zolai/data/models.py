@@ -1660,3 +1660,159 @@ MODEL_REGISTRY["telegram_bot_messages"] = BotMessageRecord
 MODEL_REGISTRY["telegram_bot_orchestra_config"] = BotOrchestraConfig
 MODEL_REGISTRY["telegram_bot_orchestra_sessions"] = BotOrchestraSession
 MODEL_REGISTRY["telegram_bot_orchestra_runs"] = BotOrchestraRun
+
+
+# ---------------------------------------------------------------------------
+# Linguistic platform models (dictionary / POS / sentence / translation pair)
+# ---------------------------------------------------------------------------
+
+
+class PosEntry(Base):
+    """Part-of-speech registry — the controlled vocabulary of Zolai POS tags.
+
+    Admin-full-control surface: admins create, update, deactivate POS tags;
+    public reads the active list.  Each tag carries a ZVS 2018 headword
+    example and a grammatical sketch so the dictionary and generators can
+    attribute POS to entries consistently.
+    """
+
+    __tablename__ = "pos_entries"
+
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    tag: str = Column(String, nullable=False, unique=True, index=True)  # e.g. 'n', 'v', 'adj'
+    label: str = Column(String, nullable=False)  # human label, e.g. 'Noun'
+    description: str | None = Column(Text, nullable=True)
+    zvs_example: str | None = Column(String, nullable=True)  # ZVS 2018-compliant headword
+    example_gloss: str | None = Column(Text, nullable=True)  # English gloss of the example
+    active: int = Column(Integer, nullable=False, default=1, server_default=sa_sql_text("1"))
+    created_at: str = Column(
+        String,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        server_default=sa_sql_text(SQL_NOW),
+    )
+    updated_at: str = Column(
+        String,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        server_default=sa_sql_text(SQL_NOW),
+        onupdate=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    )
+
+    __table_args__ = (
+        Index("ix_pos_entries_tag_active", "tag", "active"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<PosEntry(tag={self.tag!r}, active={self.active})>"
+
+
+class SentenceCheck(Base):
+    """Sentence / translation-pair check result (Gemini + ZVS).
+
+    Stores each check request and its outcome so users can revisit a checked
+    sentence and admins can audit the verification trail.  Never auto-verified:
+    a human or admin must mark ``review_status``.
+    """
+
+    __tablename__ = "sentence_checks"
+
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    zolai_text: str = Column(Text, nullable=False)  # Zolai sentence (ZVS 2018)
+    english_text: str | None = Column(Text, nullable=True)  # proposed English translation
+    direction: str = Column(String, nullable=False, default="zo-en")  # zo-en | en-zo | both
+    zvs_compliant: int = Column(Integer, nullable=False, default=0)  # ZVS 2018 pass/fail
+    sov_valid: int = Column(Integer, nullable=False, default=0)  # SOV word-order check
+    gemini_verdict: str | None = Column(Text, nullable=True)  # Gemini's raw verdict JSON
+    gemini_confidence: float | None = Column(Float, nullable=True)
+    review_status: str = Column(
+        String, nullable=False, default="pending_review", server_default=sa_sql_text("'pending_review'")
+    )
+    reviewed_by: str | None = Column(String, nullable=True)
+    reviewed_at: str | None = Column(String, nullable=True)
+    reviewer_notes: str | None = Column(Text, nullable=True)
+    source: str = Column(String, nullable=False, default="api")  # api | mcp | ui
+    created_at: str = Column(
+        String,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        server_default=sa_sql_text(SQL_NOW),
+    )
+
+    __table_args__ = (
+        Index("ix_sentence_checks_review_status", "review_status"),
+        Index("ix_sentence_checks_created", "created_at"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<SentenceCheck(id={self.id}, review_status={self.review_status!r})>"
+
+
+class MeaningSelection(Base):
+    """User 'select correct answer' vote per meaning/definition.
+
+    For a dictionary entry with multiple English translations, a user can
+    select which meaning they consider correct.  Stored per (entry, meaning)
+    so the UI can surface community consensus.
+    """
+
+    __tablename__ = "meaning_selections"
+
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    entry_id: int = Column(Integer, nullable=False, index=True)  # dictionary.id
+    meaning: str = Column(Text, nullable=False)  # the English translation voted on
+    selected_by: str | None = Column(String, nullable=True)  # session/user identifier
+    selected_at: str = Column(
+        String,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        server_default=sa_sql_text(SQL_NOW),
+    )
+
+    __table_args__ = (
+        Index("ix_meaning_selections_entry", "entry_id"),
+        Index("ix_meaning_selections_meaning", "entry_id", "meaning"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<MeaningSelection(entry_id={self.entry_id}, meaning={self.meaning!r})>"
+
+
+class MeaningFeedback(Base):
+    """Optional free-text feedback per meaning/definition.
+
+    Each dictionary meaning can receive free-text feedback submissions from
+    users.  Admin reviews and can mark feedback as addressed.
+    """
+
+    __tablename__ = "meaning_feedback"
+
+    id: int = Column(Integer, primary_key=True, autoincrement=True)
+    entry_id: int = Column(Integer, nullable=False, index=True)  # dictionary.id
+    meaning: str = Column(Text, nullable=False)  # the English translation being commented on
+    feedback: str = Column(Text, nullable=False)  # free-text user feedback
+    submitted_by: str | None = Column(String, nullable=True)
+    created_at: str = Column(
+        String,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        server_default=sa_sql_text(SQL_NOW),
+    )
+    addressed: int = Column(Integer, nullable=False, default=0, server_default=sa_sql_text("0"))
+    addressed_at: str | None = Column(String, nullable=True)
+    addressed_by: str | None = Column(String, nullable=True)
+
+    __table_args__ = (
+        Index("ix_meaning_feedback_entry", "entry_id"),
+        Index("ix_meaning_feedback_addressed", "addressed"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<MeaningFeedback(entry_id={self.entry_id}, addressed={self.addressed})>"
+
+
+# Register new models in MODEL_REGISTRY
+MODEL_REGISTRY["pos_entries"] = PosEntry
+MODEL_REGISTRY["sentence_checks"] = SentenceCheck
+MODEL_REGISTRY["meaning_selections"] = MeaningSelection
+MODEL_REGISTRY["meaning_feedback"] = MeaningFeedback

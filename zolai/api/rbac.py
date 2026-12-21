@@ -221,6 +221,15 @@ PUBLIC_ROUTES: tuple[tuple[str | None, str], ...] = (
     ("GET", "/api/v1/providers"),
     # Public contributions — anyone may submit dictionary improvements.
     ("POST", "/api/v1/contributions"),
+    # Public dictionary reads (ZO↔EN lookup, search, list). Writes on these
+    # paths are admin via ADMIN_METHOD_ROUTES below.
+    ("GET", "/api/v1/dictionary/search"),
+    ("GET", "/api/v1/dictionary/list"),
+    ("GET", "/api/v1/dictionary/word"),
+    # Public sentence/translation-pair check (Gemini + ZVS).
+    ("POST", "/api/v1/sentences/check"),
+    # Public Gemini content generation (ZVS-validated output).
+    ("POST", "/api/v1/gemini/generate"),
     # Multi-agent learning, read side + the orchestrator itself. Learning is
     # a read/ask surface like /rag and /search, so it stays open; the *tuning*
     # side (create/update/delete/enable/disable/skill assignment) is admin and
@@ -416,6 +425,10 @@ ADMIN_METHOD_ROUTES: tuple[tuple[str | None, str], ...] = (
     ("PUT", "/api/v1/learning/finetuning"),
     ("PATCH", "/api/v1/learning/finetuning"),
     ("DELETE", "/api/v1/learning/finetuning"),
+    # Dictionary writes — admin only. Reads on these paths stay public.
+    ("POST", "/api/v1/dictionary/add"),
+    ("PUT", "/api/v1/dictionary"),
+    ("DELETE", "/api/v1/dictionary"),
 )
 
 #: Paths under the public assistant that get the stricter anonymous chat bucket.
