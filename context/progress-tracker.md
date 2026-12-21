@@ -1916,3 +1916,11 @@ Completed work:
 Notes for verifier:
 - `.env.production.example` remains on disk locally but is now untracked and ignored.
 - Committed change keeps the working tree clean (`git status --porcelain` empty except plan file).
+
+### 2026-12-22 — Merge fully autonomous agent app-dev loop to main
+
+- Merged `autodev/zolai-tts-default-voice` into `main` (fast-forward)
+- All agent app-dev loop docs now on main: AGENT_APP_DEV_LOOP.md, app-phase-gate.md, app-requirements.md, daily-bug-fix-routine.md, opencode-kiro-agent-setup.md
+- .env.production.example removed from tracking (secrets), added to .gitignore
+- Agents fully autonomous within Peter's preferences; deploy on "deploy now" command
+- progress-tracker.md updated in both zolai-core and pcore-openbot-ops
