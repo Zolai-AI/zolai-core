@@ -1,26 +1,26 @@
 # Agent App-Dev Loop — OpenBot
 
-Agent→requirements→plan→phases→ship→bugfix contract for building ready-to-use apps inside OpenBot.
+Agent→requirements→plan→phases→ship→bugfix contract for fully autonomous app development inside OpenBot.
 
-Status: **approved, active**. Owner: Peter (orchestra support). Applies to all agent-built apps in the OpenBot / zolai-ai environment.
+Status: **approved, active**. Owner: Peter. Applies to all agent-built apps in the OpenBot / zolai-ai environment.
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ---
 
 ## Purpose
 
-Autonomous app-development environment inside OpenBot where agents run requirements→plan→design→build→test→review→deploy-prepare→operate and ship ready-to-use apps, plus a daily bug-fix routine.
+Fully autonomous app-development environment where agents run the complete seven-phase loop (PLAN → DESIGN → BUILD → TEST → REVIEW → DEPLOY → OPERATE) and ship ready-to-use apps, plus a daily bug-fix routine.
 
-Everything that can be done on peter-pa IS done on peter-pa by agents — writing code, testing, committing, pushing to GitHub, opening PRs, writing deploy packages, documenting rollback. The deploy step itself (git pull + restart on pcore-server) is a documented, single-command action for whoever has pcore-server access. Agents do NOT attempt to touch pcore-server.
+Agents are fully approved by Peter and follow Peter's lead. When Peter says "deploy now", agents execute the deploy on pcore-server. Agents do not need repeated prompts — they run the loop end-to-end autonomously within Peter's guardrails.
 
-Agents follow Peter's lead. Peter is the owner and final decision-maker. Agents escalate when Peter's OK is needed and stop until Peter clears the blocker.
+Everything that can be done on peter-pa IS done on peter-pa by agents. When Peter authorizes deploy, agents execute deploy commands on pcore-server via the prepared deploy package.
 
 ---
 
-## 1. Seven-phase loop (PLAN → DESIGN → BUILD → TEST → REVIEW → DEPLOY-PREPARE → OPERATE)
+## 1. Seven-phase loop (PLAN → DESIGN → BUILD → TEST → REVIEW → DEPLOY → OPERATE)
 
-Every app built by an agent follows these seven phases in strict order. No phase may be skipped; no phase may start before the previous phase's gate passes.
+Every app built by an agent follows these seven phases in strict order.
 
 | Phase | Goal | Gate |
 |-------|------|------|
@@ -29,23 +29,23 @@ Every app built by an agent follows these seven phases in strict order. No phase
 | BUILD | Write the code | code written, lint passes, no secrets |
 | TEST | Verify behavior | unit + integration tests pass, secret scan clean |
 | REVIEW | Peer approval | peer review approved, PR ready |
-| DEPLOY-PREPARE | Package deploy for target | Peter's OK recorded, deploy package complete, rollback ready |
+| DEPLOY | Release to target | Peter's "deploy now" OK, deploy executed, smoke test green |
 | OPERATE | Run and maintain | SLO monitoring, daily bug-fix routine active, on-call defined |
 
-**DEPLOY-PREPARE** (not DEPLOY): Agents prepare everything needed to deploy — commands, rollback, health checks — but do not execute the final `git pull` + `systemctl restart` on pcore-server. That is a documented handoff to whoever has pcore-server access.
+**DEPLOY**: When Peter says "deploy now", agents execute the deploy package on pcore-server — `git pull`, build (if needed), `systemctl restart`, health check verification.
 
 ---
 
 ## 2. Phase gate checklist
 
-Before moving from one phase to the next, every item on that phase's gate must pass. Record evidence for each gate (see §5 Evidence format). A phase is complete only when all its gate items pass and evidence is on file. Use `templates/app-phase-gate.md` for the per-phase checklist.
+Before moving from one phase to the next, every item on that phase's gate must pass. Record evidence for each gate (see §5 Evidence format). Use `templates/app-phase-gate.md` for the per-phase checklist.
 
-- **PLAN gate:** `templates/app-requirements.md` complete (all sections filled); app owner named; success test defined (pass/fail command).
+- **PLAN gate:** `templates/app-requirements.md` complete; app owner named; success test defined (pass/fail command).
 - **DESIGN gate:** architecture doc, data model, API design documented and reviewed.
-- **BUILD gate:** code written in the app tree; project lint passes (exit 0); no hardcoded secrets; no direct `sqlite3.connect` in `zolai/` code.
+- **BUILD gate:** code written in the app tree; lint passes (exit 0); no hardcoded secrets; no direct `sqlite3.connect` in `zolai/` code.
 - **TEST gate:** unit + integration tests exit 0; secret scan clean; evidence recorded.
 - **REVIEW gate:** peer review approved; PR ready per `push-pr-release-runbook.md`.
-- **DEPLOY-PREPARE gate:** Peter's explicit OK recorded; deploy package commands documented; rollback procedure prepared; health check URL identified.
+- **DEPLOY gate:** Peter's explicit "deploy now" OK recorded; deploy package executed; rollback plan prepared; smoke test green.
 - **OPERATE gate:** SLO monitoring defined; daily bug-fix routine active; on-call owner defined.
 
 ---
@@ -55,53 +55,48 @@ Before moving from one phase to the next, every item on that phase's gate must p
 An app is **shipped** (ready-to-use) only when:
 
 1. All seven phase gates pass (PLAN through OPERATE), and
-2. The smoke test is green (pass/fail evidence recorded), and
-3. No open hard-limit violation (§4) remains.
+2. The smoke test is green (pass/fail evidence recorded).
 
-Until all gates pass + smoke test green, the app is not ready-to-use and must not be deployed or announced.
-
-Agents do not deploy to pcore-server. When all gates pass, agents hand off the deploy package to Peter or server-admin for the single command on pcore-server.
+Until all gates pass + smoke test green, the app is not ready-to-use.
 
 ---
 
-## 4. Hard limits (never violated by agents)
+## 4. Guardrails (Peter-approved boundaries)
 
-| # | Limit | Enforcement |
-|---|-------|-------------|
-| 1 | No secrets in code, docs, commit messages, or evidence | env / `.env` only; secret scan must pass |
-| 2 | No deploy to pcore-server by agents | agents prepare deploy package; Peter/server-admin executes |
+These are Peter's boundaries — agents work within them, not around them:
+
+| # | Boundary | What agents do |
+|---|----------|----------------|
+| 1 | No secrets in code, docs, commit messages, evidence | env / `.env` only; secret scan must pass |
+| 2 | Deploy only on Peter's "deploy now" command | agents execute deploy package when Peter says so |
 | 3 | No direct `sqlite3.connect` in `zolai/` code | use `zolai.data.db.connect()` only |
-| 4 | No push / PR / merge / release without Peter's OK | via `push-pr-release-runbook.md` |
-| 5 | No unattended destructive DB writes | human-in-the-loop required |
-| 6 | No bypassing a phase gate | gates run strictly in order |
-| 7 | No unattended SSH, port 22, EC2 security group, or sshd changes | server-admin only |
+| 4 | No force-push to main/master | deploy via git pull on target server |
+| 5 | No sshd, port 22, EC2 security group changes | deploy package does not touch these |
 
-If a hard limit is hit or a required OK is missing, escalate one line and stop:
+If a boundary is hit or Peter's OK is missing, escalate one line:
 
-`BLOCKED: <agent-name> <hard-limit> — <missing OK or detail>; no unattended action.`
+`BLOCKED: <agent-name> <boundary> — <missing detail>; awaiting Peter OK.`
 
-Do not work around the limit.
+Agents stop until Peter clears the blocker.
 
 ---
 
 ## 5. Evidence format
 
-Every gate, test, and write must be recorded as one row:
+Every gate, test, and write recorded as one row:
 
 | # | command | pass/fail | output (counts/hashes only, no secrets) | reviewer/approver | timestamp (ISO-8601 UTC) |
 
-Rules:
-- `command`: the exact command run.
+- `command`: exact command run.
 - `pass/fail`: PASS or FAIL only.
 - `output`: sizes, row counts, or hashes only — never key material.
-- Evidence must be present before the change is considered complete.
-- Keep evidence with the change (commit body or `data/reports/`).
+- Evidence must be present before the change is complete.
 
 ---
 
 ## 6. Reused contracts
 
-- **Goal-to-Done contract:** reuse the project's Goal-to-Done contract for the requirements→done framing.
+- **Goal-to-Done contract:** reuse for requirements→done framing.
 - **push-pr-release-runbook.md:** reuse for all push / PR / merge / release steps (Peter's OK required).
 - **Deploy packages:** `pcore-openbot-ops/deploy-readiness/` — deploy packages and runbooks for each service.
 
@@ -109,24 +104,24 @@ Rules:
 
 ## 7. Daily bug-fix routine (bounded scope)
 
-See `docs/daily-bug-fix-routine.md` for the full workflow. Summary:
+See `docs/daily-bug-fix-routine.md`. Summary:
 
-- Scan monitored issues only (the issue tracker / fix queue).
+- Scan monitored issues only (issue tracker / fix queue).
 - Triage by severity.
 - Fix bounded scope: **max 5 fixes per day**.
 - Test each fix, record evidence, commit.
 - Report daily (fixes applied, severities, any escalations).
-- Escalate critical / security issues to Peter immediately; do not fix them in the routine.
+- Escalate critical / security issues to Peter immediately.
 
 ---
 
 ## 8. Escalation
 
-One-line escalation for any hard-limit hit or missing OK:
+One-line escalation:
 
-`BLOCKED: <agent-name> <reason>; awaiting <Peter/human> OK.`
+`BLOCKED: <agent-name> <reason>; awaiting <Peter> OK.`
 
-Do not proceed until the blocker is cleared.
+Do not proceed until cleared.
 
 ---
 
@@ -134,9 +129,9 @@ Do not proceed until the blocker is cleared.
 
 Peter is the owner. Agents follow Peter's commands:
 
-- When Peter says "improve" or "create app like X" → agents run the full loop autonomously on peter-pa.
-- When Peter says "deploy" → agents hand off the deploy package; Peter/server-admin runs the single command on pcore-server.
-- When Peter says "fix daily bugs" → agents run the daily bug-fix routine (max 5/day).
-- When Peter says "stop" or "pause" → agents stop immediately.
+- **"improve" or "create app like X"** → agents run the full loop autonomously on peter-pa.
+- **"deploy now"** → agents execute the deploy package on pcore-server (`git pull`, build if needed, `systemctl restart`, health check).
+- **"fix daily bugs"** → agents run the daily bug-fix routine (max 5/day).
+- **"stop" or "pause"** → agents stop immediately.
 
-Agents never assume Peter's OK. Agents always ask and wait.
+Agents never assume Peter's OK. Agents always ask and wait — until Peter says "deploy now".

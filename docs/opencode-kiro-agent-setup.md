@@ -2,9 +2,9 @@
 
 How to invoke the OpenCode CLI and Kiro CLI from an OpenBot agent context.
 
-Status: **approved, active**. Owner: Peter (orchestra support).
+Status: **approved, active**. Owner: Peter.
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ---
 
@@ -12,7 +12,7 @@ Last updated: 2026-12-21
 
 Give agents a single reference for running `opencode` and `kiro` commands from the OpenBot agent working directory, including env vars, model selection, and reasoning effort.
 
-Everything runs on peter-pa. Agents do not connect to pcore-server.
+Agents run everything on peter-pa. When Peter says "deploy now", agents also execute deploy commands on pcore-server.
 
 ---
 
@@ -21,6 +21,7 @@ Everything runs on peter-pa. Agents do not connect to pcore-server.
 - OpenCode CLI installed (`opencode` on PATH).
 - Kiro CLI / kiro-provider gateway reachable (see `pcore-openbot-ops/kiro-shim/`).
 - Working directory set to the app/project root (see §3).
+- SSH access to pcore-server configured for deploy (when Peter says "deploy now").
 
 ---
 
@@ -42,7 +43,7 @@ Common options:
 
 ### Working directory
 
-Always run from the app or project root so relative paths (`context/`, `AGENTS.md`, `config`) resolve correctly. Do not run from `/` or `$HOME` unless the task targets system config.
+Always run from the app or project root so relative paths (`context/`, `AGENTS.md`, `config`) resolve correctly.
 
 ### Env vars
 
@@ -64,14 +65,12 @@ cd /home/ubuntu/<app-or-project-root>
 kiro <command> [args]
 ```
 
-Typical Kiro commands (context-dependent): `kiro run`, `kiro task`, `kiro invoke`. Use the working directory and env vars from §1/§3. Kiro requests route through the kiro-shim on `127.0.0.1:8787` (forwards to kiro-provider on 8790).
+Typical Kiro commands: `kiro run`, `kiro task`, `kiro invoke`. Kiro requests route through the kiro-shim on `127.0.0.1:8787` (forwards to kiro-provider on 8790).
 
 ### Kiro shim notes
 
 - Shim listens on `127.0.0.1:8787`, strips `max_tokens`/`max_completion_tokens`/`max_output_tokens` from request bodies, forwards everything else byte-for-byte to kiro-provider on 8790.
 - Health: `curl -s http://127.0.0.1:8787/__healthz`
-- The shim is stateless and requires kiro-provider (`kiro-provider.service`, port 8790); if absent it returns 502.
-- Rollback: stop kiro-shim, restore kiro-provider to 8787, restart it.
 
 ---
 
@@ -81,18 +80,18 @@ Typical Kiro commands (context-dependent): `kiro run`, `kiro task`, `kiro invoke
 |---------|----------|
 | Working directory | App/project root; resolve `context/`, `AGENTS.md`, config relative to it |
 | Env vars | `OPENCODE_BASE_URL`, `OPENCODE_API_KEY`, `KIRO_SHIM_UPSTREAM`; keys from env/600 files only |
-| Model selection | `providerID/modelID`; default strong agent `nvidia/nemotron-3.5-super-vl-120b-a12b` (standard, not Fast); escalate to `grok-4.6` (standard, effort high) for hard/long-horizon tasks |
-| Reasoning effort | `low`/`medium`/`high`; use `high` for complex planning/design; keep `low`/`medium` for routine builds |
+| Model selection | `providerID/modelID`; default `nvidia/nemotron-3.5-super-vl-120b-a12b`; escalate to `grok-4.6` for hard tasks |
+| Reasoning effort | `low`/`medium`/`high`; use `high` for complex planning/design |
 
 ---
 
-## 4. Safety
+## 4. Guardrails
 
 - No secrets in commands, output, or commit messages.
 - No direct `sqlite3.connect` in `zolai/` code.
 - No push/PR/merge/release without Peter's OK (`push-pr-release-runbook.md`).
-- No deploy to pcore-server by agents.
-- No unattended SSH, port 22, EC2 security group, or sshd changes.
+- Deploy only on Peter's explicit "deploy now" command.
+- No force-push to main/master.
 
 ---
 
@@ -108,8 +107,12 @@ opencode run \
   --model nvidia/nemotron-3.5-super-vl-120b-a12b \
   --reasoning-effort high
 
-# Or via Kiro for multi-repo coordination
-kiro run --task "coordinate app build across zolai-core and pcore-openbot-ops"
+# When Peter says "deploy now", agent executes deploy:
+# ssh pcore-server
+# cd /path/to/zolai-core
+# git pull origin <branch>
+# systemctl restart zolai-core-dev.service
+# curl http://localhost:8001/health
 ```
 
 ---

@@ -2,9 +2,9 @@
 
 Daily issue monitoring and bounded-scope fix workflow for OpenBot / zolai-ai apps.
 
-Status: **approved, active**. Owner: Peter (orchestra support).
+Status: **approved, active**. Owner: Peter.
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ---
 
@@ -12,7 +12,7 @@ Last updated: 2026-12-21
 
 Keep apps healthy by fixing a bounded number of monitored issues each day, testing each fix, committing, and reporting. Escalate critical / security issues to Peter.
 
-Everything runs autonomously on peter-pa. Agents do not deploy to pcore-server during the daily routine.
+Fully autonomous on peter-pa. When Peter says "deploy now", agents also deploy fixes.
 
 ---
 
@@ -29,7 +29,7 @@ Everything runs autonomously on peter-pa. Agents do not deploy to pcore-server d
 1. **Scan issues.** Review the monitored issue tracker and fix queue for new or open bugs.
 2. **Triage severity.** Classify each issue (critical / high / medium / low). Security issues are always critical.
 3. **Select fixes.** Pick up to 5 fixes for the day, prioritizing critical then high.
-4. **Implement.** Follow the agent app-dev loop (`docs/AGENT_APP_DEV_LOOP.md`) bounded to the fix: PLAN→DESIGN→BUILD→TEST→REVIEW. No direct `sqlite3.connect`; no secrets.
+4. **Implement.** Follow the agent app-dev loop bounded to the fix: PLAN→DESIGN→BUILD→TEST→REVIEW. No direct `sqlite3.connect`; no secrets.
 5. **Test.** Run unit + integration tests for the touched area; secret scan clean; record evidence.
 6. **Commit.** Conventional commit (`fix:`) to `main`. No push/PR/merge/release without Peter's OK (`push-pr-release-runbook.md`).
 7. **Report.** Summarize fixes applied, severities, evidence refs, and any escalations.
@@ -61,7 +61,7 @@ Escalate to Peter immediately for:
 
 - Critical or security issues
 - Any issue exceeding the daily bound of 5
-- Any hard-limit hit (no Peter OK for deploy, secrets found, direct sqlite3, push/PR/merge/release without OK)
+- Any boundary hit
 
 One-line escalation:
 
