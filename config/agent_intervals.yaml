@@ -1,0 +1,361 @@
+# Zolai Agent Review Cadence (SM-2 learn/relearn intervals)
+#
+# All intervals are expressed in days (unit=days). The canonical SM-2 formula
+# used by every agent:
+#
+#   next_run = last_run + interval_days          (unit=days)
+#   interval_days_next = interval_days * easiness_factor   (on success)
+#   interval_days_next = 1                        (on failure -> relearn)
+#
+# easiness_factor starts at 2.5 and is adjusted per SM-2. A failed review
+# resets the interval to 1 day and re-queues the item for relearn immediately.
+# Re-extraction = re-run the agent's gather scripts (see the agent→script table
+# in docs/ZOLAI_AGENT_LEARNING_LOOP.md) before the next review cycle.
+#
+# Canonical DB: /home/ubuntu/zolai-ai/data/zolai.db (resolved via ZOLAI_DB_PATH,
+# never hardcoded). All writes via zolai.data.db.connect(). New/POS entries
+# default review_status='pending_review'. ZVS 2018 validation required before
+# any write. Bible translations are read-only.
+
+sm2:
+  unit: days
+  easiness_factor_start: 2.5
+  next_run_formula: "next_run = last_run + interval_days"
+  on_success: "interval_days = interval_days * easiness_factor"
+  on_failure: "interval_days = 1; relearn; re-queue immediately"
+  min_interval_days: 1
+  max_interval_days: 365
+
+agents:
+
+  # ── Education ──────────────────────────────────────────────────────────
+  zolai-learner:
+    name: Zolai Learner
+    cadence: daily review
+    interval_days: 1
+    unit: days
+    next_run: "last_run + 1 day (daily review queue)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/learn_grammar_from_corpus.py
+
+  zolai-lesson-tutor:
+    name: Zolai Lesson Tutor
+    cadence: daily review
+    interval_days: 1
+    unit: days
+    next_run: "last_run + 1 day"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/learn_grammar_from_corpus.py
+
+  zolai-pronunciation-guide:
+    name: Zolai Pronunciation Guide
+    cadence: every 2 weeks
+    interval_days: 14
+    unit: days
+    next_run: "last_run + 14 days"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/train_fasttext_lid.py
+
+  zolai-phrasebook-builder:
+    name: Zolai Phrasebook Builder
+    cadence: monthly
+    interval_days: 30
+    unit: days
+    next_run: "last_run + 30 days"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/data_pipeline/generate_simple_examples.py
+
+  # ── Training ───────────────────────────────────────────────────────────
+  zolai-learning-runner:
+    name: Zolai Learning Runner
+    cadence: weekly batch
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (weekly batch run)"
+    on_failure: "relearn; re-run gather scripts; reset interval to 1 day"
+    script: scripts/pipelines/run.py
+
+  zomi-trainer-bot:
+    name: Zomi Trainer Bot
+    cadence: weekly batch
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/training/train_llm.py
+
+  zolai-dpo-builder:
+    name: Zolai DPO Builder
+    cadence: every 2 weeks
+    interval_days: 14
+    unit: days
+    next_run: "last_run + 14 days"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/training/prepare_train.py
+
+  zomi-evaluator:
+    name: Zomi Evaluator
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/evaluate_model.py
+
+  zolai-research-tracker:
+    name: Zolai Research Tracker
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (weekly research sweep)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/knowledge_quality_report.py
+
+  # ── Language & Knowledge ───────────────────────────────────────────────
+  linguistic-specialist:
+    name: Linguistic Specialist
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (ZVS 2018 audit)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/test_grammar_rules.py
+
+  zolai-grammar-learner:
+    name: Zolai Grammar Learner
+    cadence: every 3 days
+    interval_days: 3
+    unit: days
+    next_run: "last_run + 3 days"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/learn_grammar_from_corpus.py
+
+  zolai-dialect-classifier:
+    name: Zolai Dialect Classifier
+    cadence: every 2 weeks
+    interval_days: 14
+    unit: days
+    next_run: "last_run + 14 days"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/train_fasttext_lid.py
+
+  zolai-cultural-content:
+    name: Zolai Cultural Content
+    cadence: monthly
+    interval_days: 30
+    unit: days
+    next_run: "last_run + 30 days"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/data_pipeline/generate_simple_examples.py
+
+  zolai-rag-assistant:
+    name: Zolai RAG Assistant
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (index refresh)"
+    on_failure: "relearn; re-run ingest; reset interval to 1 day"
+    script: scripts/pipelines/ingest_v2.py
+
+  zolai-docs-syncer:
+    name: Zolai Docs Syncer
+    cadence: monthly
+    interval_days: 30
+    unit: days
+    next_run: "last_run + 30 days (docs sync)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/knowledge_quality_report.py
+
+  zomi-bible-aligner:
+    name: Zomi Bible Aligner
+    cadence: monthly
+    interval_days: 30
+    unit: days
+    next_run: "last_run + 30 days (verse alignment)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/pipelines/align.py
+
+  zomi-bible-vocab-builder:
+    name: Zomi Bible Vocab Builder
+    cadence: every 2 weeks
+    interval_days: 14
+    unit: days
+    next_run: "last_run + 14 days (bible vocab read-only)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/bible/bible_vocab_pipeline.py
+
+  zomi-philosopher:
+    name: Zomi Philosopher
+    cadence: monthly
+    interval_days: 30
+    unit: days
+    next_run: "last_run + 30 days"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/study_bible_chapter.py
+
+  zomi-wiki-manager:
+    name: Zomi Wiki Manager
+    cadence: monthly
+    interval_days: 30
+    unit: days
+    next_run: "last_run + 30 days (wiki update)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/knowledge_quality_report.py
+
+  zolai-grammar-checker:
+    name: Zolai Grammar Checker
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (grammar validation sweep)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/maintenance/test_grammar_rules.py
+
+  # ── Data ───────────────────────────────────────────────────────────────
+  zomi-crawler-bot:
+    name: Zomi Crawler Bot
+    cadence: daily
+    interval_days: 1
+    unit: days
+    next_run: "last_run + 1 day (crawl/fetch cycle)"
+    on_failure: "re-extraction; reset interval to 1 day"
+    script: scripts/data_pipeline/gather_all_sources.py
+
+  zomi-cleaner-bot:
+    name: Zomi Cleaner Bot
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (clean/dedupe cycle)"
+    on_failure: "re-extraction; reset interval to 1 day"
+    script: scripts/data_pipeline/clean_training_data.py
+
+  zomi-dictionary-builder:
+    name: Zomi Dictionary Builder
+    cadence: every 2 weeks
+    interval_days: 14
+    unit: days
+    next_run: "last_run + 14 days (lexicon rebuild)"
+    on_failure: "re-extraction; reset interval to 1 day"
+    script: scripts/data_pipeline/build_corpus_dictionary.py
+
+  zolai-bible-dictionary-builder:
+    name: Zolai Bible Dictionary Builder
+    cadence: monthly
+    interval_days: 30
+    unit: days
+    next_run: "last_run + 30 days (bible dictionary, read-only source)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/bible/build_bible_dictionary.py
+
+  zolai-data-quality:
+    name: Zolai Data Quality
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (quality filter)"
+    on_failure: "re-extraction; reset interval to 1 day"
+    script: scripts/data_pipeline/clean_training_data.py
+
+  zomi-synthesizer:
+    name: Zomi Synthesizer
+    cadence: every 2 weeks
+    interval_days: 14
+    unit: days
+    next_run: "last_run + 14 days (synthesize training examples)"
+    on_failure: "re-extraction; reset interval to 1 day"
+    script: scripts/training/synthesize_instructions.py
+
+  zomi-data:
+    name: Zomi Data Manager
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (dataset lifecycle)"
+    on_failure: "re-extraction; reset interval to 1 day"
+    script: scripts/data_pipeline/doublecheck_master.py
+
+  # ── Pipeline ───────────────────────────────────────────────────────────
+  zolai-pipeline-team:
+    name: Zolai Pipeline Team
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (full pipeline status)"
+    on_failure: "re-extraction; reset interval to 1 day"
+    script: scripts/pipelines/run.py
+
+  zolai-hf-publisher:
+    name: Zolai HF Publisher
+    cadence: monthly
+    interval_days: 30
+    unit: days
+    next_run: "last_run + 30 days (HF upload)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/pipelines/export.py
+
+  zolai-kaggle-publisher:
+    name: Zolai Kaggle Publisher
+    cadence: monthly
+    interval_days: 30
+    unit: days
+    next_run: "last_run + 30 days (Kaggle upload)"
+    on_failure: "relearn; reset interval to 1 day"
+    script: scripts/pipelines/export.py
+
+  # ── Infrastructure ─────────────────────────────────────────────────────
+  zomi-ops-monitor:
+    name: Zomi Ops Monitor
+    cadence: daily
+    interval_days: 1
+    unit: days
+    next_run: "last_run + 1 day (health check)"
+    on_failure: "alert; reset interval to 1 day"
+    script: scripts/maintenance/validate_project.py
+
+  zomi-server-ops:
+    name: Zomi Server Ops
+    cadence: daily
+    interval_days: 1
+    unit: days
+    next_run: "last_run + 1 day (server health)"
+    on_failure: "alert; reset interval to 1 day"
+    script: scripts/maintenance/analyze_disk_usage.py
+
+  zolai-security-auditor:
+    name: Zolai Security Auditor
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (security audit)"
+    on_failure: "human-in-the-loop; reset interval to 1 day"
+    script: scripts/maintenance/quick_security_audit.py
+
+  zolai-github-manager:
+    name: Zolai GitHub Manager
+    cadence: weekly
+    interval_days: 7
+    unit: days
+    next_run: "last_run + 7 days (repo sync)"
+    on_failure: "reset interval to 1 day"
+    script: scripts/maintenance/validate_project.py
+
+  zolai-notebook-manager:
+    name: Zolai Notebook Manager
+    cadence: every 2 weeks
+    interval_days: 14
+    unit: days
+    next_run: "last_run + 14 days (notebook sync)"
+    on_failure: "reset interval to 1 day"
+    script: scripts/maintenance/knowledge_quality_report.py
+
+  zolai-open-source-manager:
+    name: Zolai Open Source Manager
+    cadence: monthly
+    interval_days: 30
+    unit: days
+    next_run: "last_run + 30 days (open-source release)"
+    on_failure: "reset interval to 1 day"
+    script: scripts/maintenance/validate_project.py
+
+total_agents: 36
