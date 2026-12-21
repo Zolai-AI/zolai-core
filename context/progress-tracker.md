@@ -1,6 +1,16 @@
 # Progress Tracker
 **Last reviewed:** 2026-12-21 (Zolai Agent Learning Loop cycle complete)
 
+# 2026-12-21 (Session — Agent App Dev Loop docs committed)
+
+- docs/AGENT_APP_DEV_LOOP.md — 7-phase SDLC contract (PLAN→DEPLOY→OPERATE), completion rule (all gates pass + smoke test green), hard limits, evidence format, escalation one-line, daily bug-fix bounded to max 5 fixes/day
+- templates/app-requirements.md — requirements gathering template (app identity, features, tech stack, data model, API endpoints, deployment target, success criteria, rollback plan)
+- templates/app-phase-gate.md — per-phase gate checklist for all 7 phases
+- docs/daily-bug-fix-routine.md — daily issue monitoring and fix workflow (scan, triage, max 5/day, monitored issues only, escalate critical/security to Peter)
+- docs/opencode-kiro-agent-setup.md — OpenCode CLI (`opencode run`) and Kiro CLI invocation from OpenBot agent context, model selection (nemotron-3.5-super-vl-120b-a12b / big-pickle), reasoning effort, working directory, env vars
+- Committed to branch `autodev/zolai-tts-default-voice` as `docs(agent-app-dev): add agent app-dev loop docs and templates`; pushed to origin.
+- `.env.production.example` left uncommitted (contains real emails/secrets). Pre-existing zolai-core scripts (`scripts/cleansing/*`, `scripts/data_pipeline/*`, etc.) left untracked (unrelated work).
+
 # 2026-12-21 (Session — Zolai Agent Learning Loop)
 
 ### Agent Learning Loop (ORCHESTRA_COMPLETE)
