@@ -192,3 +192,15 @@ restart + polled `/health`).
 ## License
 
 MIT — Open source for Zomi language preservation.
+---
+
+## Agent App-Dev Loop
+
+This repo also hosts the **Agent App-Dev Loop** — a fully autonomous agent-driven app development system:
+
+- **Contract**: `docs/AGENT_APP_DEV_LOOP.md` — 7-phase SDLC (PLAN → DESIGN → BUILD → TEST → REVIEW → DEPLOY → OPERATE)
+- **Templates**: `templates/app-requirements.md`, `templates/app-phase-gate.md`
+- **Daily bug fix**: `docs/daily-bug-fix-routine.md` — max 5 fixes/day
+- **CLI setup**: `docs/opencode-kiro-agent-setup.md` — OpenCode/Kiro CLI for agents
+
+Agents execute this loop autonomously on peter-pa, and deploy to pcore-server when Peter says "deploy now".

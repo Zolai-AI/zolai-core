@@ -1924,3 +1924,14 @@ Notes for verifier:
 - .env.production.example removed from tracking (secrets), added to .gitignore
 - Agents fully autonomous within Peter's preferences; deploy on "deploy now" command
 - progress-tracker.md updated in both zolai-core and pcore-openbot-ops
+
+### 2026-12-22 — Agent app-dev loop added to workspace scope
+
+- Added agent app-dev loop references to `context/ai-workflow-rules.md`, `context/project-overview.md`, `context/architecture.md`
+- All agent app-dev docs now part of zolai-core workspace scope:
+  - `docs/AGENT_APP_DEV_LOOP.md` — 7-phase SDLC contract
+  - `templates/app-phase-gate.md` — per-phase gate checklist
+  - `templates/app-requirements.md` — requirements template
+  - `docs/daily-bug-fix-routine.md` — daily bug fix (max 5/day)
+  - `docs/opencode-kiro-agent-setup.md` — OpenCode/Kiro CLI setup
+- Agents fully autonomous within Peter's preferences; deploy on "deploy now"

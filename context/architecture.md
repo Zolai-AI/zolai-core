@@ -278,3 +278,20 @@ FOUNDATION_CONCURRENCY=4
 FOUNDATION_AUTO_THRESHOLD=0.95
 FOUNDATION_REVIEW_THRESHOLD=0.70
 ```
+---
+
+## Agent App-Dev Loop — Architecture
+
+The Agent App-Dev Loop runs as an autonomous agent system within this repo:
+
+- **Scope**: All agent-built apps in the OpenBot / zolai-ai environment
+- **Phases**: PLAN → DESIGN → BUILD → TEST → REVIEW → DEPLOY → OPERATE (strict order, no skipping)
+- **Deploy target**: pcore-server (via `ssh pcore-server`, `git pull`, build, `systemctl restart`, health check)
+- **Peter's preferences** (safety lines, not blockers):
+  - No secrets in code, docs, commits, evidence
+  - Deploy only on Peter's explicit "deploy now" command
+  - No direct `sqlite3.connect` in `zolai/` code — use `zolai.data.db.connect()` only
+  - No force-push to main/master
+  - No sshd, port 22, EC2 security group changes
+
+Documentation: `docs/AGENT_APP_DEV_LOOP.md`, `templates/app-phase-gate.md`, `templates/app-requirements.md`, `docs/daily-bug-fix-routine.md`, `docs/opencode-kiro-agent-setup.md`.
