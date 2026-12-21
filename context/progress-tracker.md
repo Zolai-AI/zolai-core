@@ -1,6 +1,20 @@
 # Progress Tracker
+**Last reviewed:** 2026-12-21 (Zolai Agent Learning Loop cycle complete)
 
-**Last reviewed:** 2026-11-25 (workspace plan refresh; verify statuses against current repo evidence before execution)
+# 2026-12-21 (Session — Zolai Agent Learning Loop)
+
+### Agent Learning Loop (ORCHESTRA_COMPLETE)
+- docs/ZOLAI_AGENT_LEARNING_LOOP.md — agent->script->tool->data->interval->DB-update contract for all 36 Zolai agents
+- config/agent_intervals.yaml — SM-2 review cadence per agent; canonical DB /home/ubuntu/zolai-ai/data/zolai.db only
+- docs/AGENT_DB_UPDATE_PREFLIGHT.md — preflight gate (secret scan, lint, tests, audit_db_layers.py, backup)
+- docs/AGENT_DB_ROLLBACK.md — DB rollback procedure for agent writes
+- agents/*/INSTRUCTIONS.md (36) — per-agent paste-in instructions; zolai.data.db.connect() only; no direct sqlite3; review_status default pending_review; ZVS 2018 validation
+- CHANGELOG.md — dated entry
+
+**Contract:** canonical DB = /home/ubuntu/zolai-ai/data/zolai.db only; never zolai-core/data/; no direct sqlite3.connect(); storage by ZOLAI_DB_PATH config; new entries default review_status=pending_review; no unattended cron DB writes; destructive changes need Peter explicit OK; no push/PR/merge/release without Peter OK.
+
+**Verification:** VERIFY_PASS + ORCHESTRA_COMPLETE — 36/36 agents have INSTRUCTIONS.md with zolai.data.db.connect(); secret scan clean; no canonical-DB violations.
+
 # 2026-10-31 (Session — Hierarchical learning quality)
 
 - Hierarchy writes now use `zolai.shared.clock.stamp()` for canonical UTC
