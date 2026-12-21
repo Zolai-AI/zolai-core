@@ -1,6 +1,6 @@
 # App Phase Gate Checklist
 
-Use one checklist per phase. Every item must pass before the phase is complete. Record evidence for each gate (evidence format: see `docs/AGENT_APP_DEV_LOOP.md` §5).
+One checklist per phase. Every item must pass before the phase is complete. Record evidence for each gate (see `docs/AGENT_APP_DEV_LOOP.md` §5).
 
 App: <app-name>    Phase: <PLAN\|DESIGN\|BUILD\|TEST\|REVIEW\|DEPLOY\|OPERATE>    Date: <ISO-8601 UTC>
 

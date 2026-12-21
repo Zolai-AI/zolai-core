@@ -1,6 +1,6 @@
 # OpenCode / Kiro CLI Setup for OpenBot Agents
 
-How to invoke the OpenCode CLI and Kiro CLI from an OpenBot agent context.
+How to invoke OpenCode CLI and Kiro CLI from an OpenBot agent context. Fully autonomous on peter-pa; deploy when Peter says "deploy now".
 
 Status: **approved, active**. Owner: Peter.
 
@@ -10,9 +10,7 @@ Last updated: 2026-12-22
 
 ## Purpose
 
-Give agents a single reference for running `opencode` and `kiro` commands from the OpenBot agent working directory, including env vars, model selection, and reasoning effort.
-
-Agents run everything on peter-pa. When Peter says "deploy now", agents also execute deploy commands on pcore-server.
+Single reference for running `opencode` and `kiro` commands from the OpenBot agent working directory, including env vars, model selection, and reasoning effort.
 
 ---
 
@@ -20,7 +18,7 @@ Agents run everything on peter-pa. When Peter says "deploy now", agents also exe
 
 - OpenCode CLI installed (`opencode` on PATH).
 - Kiro CLI / kiro-provider gateway reachable (see `pcore-openbot-ops/kiro-shim/`).
-- Working directory set to the app/project root (see §3).
+- Working directory set to app/project root (see §3).
 - SSH access to pcore-server configured for deploy (when Peter says "deploy now").
 
 ---
@@ -29,26 +27,23 @@ Agents run everything on peter-pa. When Peter says "deploy now", agents also exe
 
 ### `opencode run`
 
-Run an OpenCode agent session from the command line:
-
 ```bash
 cd /home/ubuntu/<app-or-project-root>
 opencode run --prompt "<goal>" --model <model> --reasoning-effort <effort>
 ```
 
-Common options:
-- `--prompt <text>` — the goal/instruction for the agent.
-- `--model <model>` — model reference (`providerID/modelID`, e.g. `nvidia/nemotron-3.5-super-vl-120b-a12b`).
-- `--reasoning-effort <low\|medium\|high>` — reasoning effort for the model.
+Options:
+- `--prompt <text>` — goal/instruction for the agent.
+- `--model <model>` — `providerID/modelID`, e.g. `nvidia/nemotron-3.5-super-vl-120b-a12b`.
+- `--reasoning-effort <low\|medium\|high>` — reasoning effort.
 
 ### Working directory
 
-Always run from the app or project root so relative paths (`context/`, `AGENTS.md`, `config`) resolve correctly.
+Always run from app/project root so relative paths resolve correctly.
 
 ### Env vars
 
-Set (or confirm) before running:
-- `OPENCODE_BASE_URL` — if routing through a local proxy (e.g. `http://127.0.0.1:4310/v1` via `pcore-openbot-ops/nim-proxy/`).
+- `OPENCODE_BASE_URL` — if routing through local proxy (e.g. `http://127.0.0.1:4310/v1` via `pcore-openbot-ops/nim-proxy/`).
 - `OPENCODE_API_KEY` — provider key, from env only; never hardcoded.
 - `KIRO_SHIM_UPSTREAM` — kiro-shim upstream (default `http://127.0.0.1:8790`).
 
@@ -58,18 +53,16 @@ Do not print or log key material.
 
 ## 2. Kiro CLI
 
-The Kiro CLI (`kiro`) drives Kiro-native agent commands and the kiro-provider gateway.
-
 ```bash
 cd /home/ubuntu/<app-or-project-root>
 kiro <command> [args]
 ```
 
-Typical Kiro commands: `kiro run`, `kiro task`, `kiro invoke`. Kiro requests route through the kiro-shim on `127.0.0.1:8787` (forwards to kiro-provider on 8790).
+Typical commands: `kiro run`, `kiro task`, `kiro invoke`. Kiro requests route through kiro-shim on `127.0.0.1:8787` (forwards to kiro-provider on 8790).
 
 ### Kiro shim notes
 
-- Shim listens on `127.0.0.1:8787`, strips `max_tokens`/`max_completion_tokens`/`max_output_tokens` from request bodies, forwards everything else byte-for-byte to kiro-provider on 8790.
+- Shim listens on `127.0.0.1:8787`, strips `max_tokens`/`max_completion_tokens`/`max_output_tokens`, forwards everything else to kiro-provider on 8790.
 - Health: `curl -s http://127.0.0.1:8787/__healthz`
 
 ---
@@ -85,7 +78,7 @@ Typical Kiro commands: `kiro run`, `kiro task`, `kiro invoke`. Kiro requests rou
 
 ---
 
-## 4. Guardrails
+## 4. Peter's preferences
 
 - No secrets in commands, output, or commit messages.
 - No direct `sqlite3.connect` in `zolai/` code.
