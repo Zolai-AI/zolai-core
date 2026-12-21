@@ -154,7 +154,7 @@ def norm_sentence(obj: dict, src_stem: str) -> dict | None:
     topic = obj.get("topic") or obj.get("domain") or "general"
     rec: dict = {
         "text": text,
-        "language": "zolai",
+        "language": "ctd",
         "dialect": dialect,
         "source": source,
         "topic": topic,

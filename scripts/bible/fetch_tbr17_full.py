@@ -124,7 +124,7 @@ with OUT.open("a", encoding="utf-8") as fout:
                 if k in seen: continue
                 seen.add(k)
                 fout.write(json.dumps({
-                    "text": text, "language": "zolai", "dialect": "tedim",
+                    "text": text, "language": "ctd", "dialect": "tedim",
                     "source": "TBR17", "reference": f"{ref_book}.{ref}",
                     "topic": "religion", "category": "sentence"
                 }, ensure_ascii=False) + "\n")

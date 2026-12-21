@@ -312,7 +312,7 @@ def item_split(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:
 # ── Articles — hash backfill + namespace + protected-checked dup drop ───────
 
 
-PROTECTED_SQL = "source_file IS NULL AND language='zolai'"
+PROTECTED_SQL = "source_file IS NULL AND language='ctd'"
 
 
 def item_articles(con: db.DBConnection, mode: str, p: Paths) -> ItemReport:

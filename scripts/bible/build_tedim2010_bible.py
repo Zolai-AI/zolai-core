@@ -67,7 +67,7 @@ def parse_parallel_file(path: Path) -> list[dict]:
         reference = f"{book}.{ch}:{v}"
         entries.append({
             "text": tedim_text,
-            "language": "zolai",
+            "language": "ctd",
             "dialect": "tedim",
             "source": "Tedim2010",
             "reference": reference,

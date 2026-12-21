@@ -28,7 +28,7 @@ def convert_json_bible(json_path: Path, source_name: str) -> Iterator[VerseEntry
     with open(json_path, encoding="utf-8") as f:
         data = json.load(f)
 
-    data.get("language", "zolai")
+    data.get("language", "ctd")
 
     # Handle book structure: books -> book_id -> chapter -> verse -> text
     books = data.get("book", {})
@@ -75,7 +75,7 @@ def write_jsonl(entries: Iterator[VerseEntry], output_path: Path) -> int:
         for entry in entries:
             record = {
                 "id": entry.id,
-                "language": "zolai",
+                "language": "ctd",
                 "text": entry.text,
                 "source": entry.source,
                 "book": entry.book,

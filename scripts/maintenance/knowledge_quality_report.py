@@ -45,6 +45,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+# Use zolai-core's sanctioned dual-engine DB layer (never direct sqlite3.connect).
+sys.path.insert(0, "/home/ubuntu/zolai-ai/zolai-core")
+from zolai.data.db import connect, pragma  # noqa: E402
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[1]
 DEFAULT_PINS = SCRIPT_DIR / "knowledge_quality_pins.json"
@@ -185,10 +189,10 @@ def connect_ro(db_arg: str) -> sqlite3.Connection:
     if not path.exists():
         raise HarnessError(f"database not found: {path}")
     try:
-        conn = sqlite3.connect(uri, uri=True)
-        conn.execute("PRAGMA query_only=ON")
+        conn = connect(str(path))
+        pragma(conn, "query_only=ON")
         conn.execute("SELECT 1").fetchone()
-    except sqlite3.Error as exc:
+    except Exception as exc:
         raise HarnessError(f"cannot open database read-only: {path}: {exc}") from exc
     if tuple(sqlite3.sqlite_version_info[:2]) < SQLITE_MIN_VERSION:
         raise HarnessError(
@@ -979,9 +983,9 @@ def persist_run(db_path: Path, report: dict, *, assume_yes: bool) -> int:
         answer = input(f"Write KQ run {report['run_id']} into {db_path}? [y/N] ").strip().lower()
         if answer not in {"y", "yes"}:
             raise HarnessError("persist aborted by operator")
-    conn = sqlite3.connect(str(db_path))
+    conn = connect(str(db_path))
     try:
-        conn.execute("PRAGMA busy_timeout=60000")
+        pragma(conn, "busy_timeout=60000")
         with conn:
             for ddl in PERSIST_DDL:
                 conn.execute(ddl)

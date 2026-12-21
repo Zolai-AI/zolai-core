@@ -12,10 +12,14 @@ import gzip
 import hashlib
 import json
 import os
-import sqlite3  # NOTE: sqlite-only by design: hot online backup uses the driver's read-only URI mode + Connection.backup(), which the generic layer deliberately keeps file-local.
+import sqlite3  # NOTE: kept for reference; hot backup now uses zolai.data.db.backup_file()
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+
+# Use zolai-core's sanctioned dual-engine DB layer.
+sys.path.insert(0, "/home/ubuntu/zolai-ai/zolai-core")
+from zolai.data.db import connect, backup_file  # noqa: E402
 
 
 def get_db_path() -> Path:
@@ -71,13 +75,9 @@ def main() -> int:
 
     print(f"Starting backup of {db_path} → {backup_gz}")
 
-    # WAL-safe online backup using sqlite3 .backup()
+    # WAL-safe online backup using zolai.data.db.backup_file()
     try:
-        src = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-        dst = sqlite3.connect(backup_file)
-        src.backup(dst)
-        dst.close()
-        src.close()
+        backup_file(str(db_path), str(backup_file))
     except Exception as e:
         print(f"ERROR: Backup failed: {e}", file=sys.stderr)
         if backup_file.exists():
@@ -93,7 +93,7 @@ def main() -> int:
     # Row-count sanity check
     dict_count = "FAIL"
     try:
-        conn = sqlite3.connect(backup_file)
+        conn = connect(str(backup_file))
         cursor = conn.execute("SELECT count(*) FROM dictionary;")
         dict_count = str(cursor.fetchone()[0])
         conn.close()

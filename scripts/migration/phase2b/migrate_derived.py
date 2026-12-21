@@ -6,9 +6,12 @@ Includes SHA256 content hashing for integrity verification.
 Must run create_derived_tables.sql first to create the target tables.
 """
 import hashlib
-import sqlite3  # NOTE: sqlite-only one-shot migration (phase 2b): conn.create_function is a SQLite UDF; runs against file stores, never the server.
 import sys
 from pathlib import Path
+
+# Use zolai-core's sanctioned dual-engine DB layer.
+sys.path.insert(0, "/home/ubuntu/zolai-ai/zolai-core")
+from zolai.data.db import connect  # noqa: E402
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DB = SCRIPT_DIR.parent.parent.parent.parent / "data" / "zolai.db"
@@ -326,7 +329,7 @@ def main() -> int:
     print(f"Phase 2B Derived Table Migration — {DB}")
     print("=" * 60)
 
-    conn = sqlite3.connect(str(DB))
+    conn = connect(str(DB))
 
     # Register Python SHA256 fallback if SQLite lacks it
     try:

@@ -6,9 +6,12 @@ Includes content hashing for integrity verification.
 """
 import hashlib
 import os
-import sqlite3  # NOTE: sqlite-only one-shot migration (phase 2a): conn.create_function('sha256') is a SQLite UDF; runs against file stores, never the server.
 import sys
 from pathlib import Path
+
+# Use zolai-core's sanctioned dual-engine DB layer.
+sys.path.insert(0, "/home/ubuntu/zolai-ai/zolai-core")
+from zolai.data.db import connect  # noqa: E402
 
 # Resolve DB path relative to this script (4 levels up to workspace root)
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -334,7 +337,7 @@ def main():
     print(f"Phase 2A Migration — {DB}")
     print("=" * 60)
 
-    conn = sqlite3.connect(str(DB))
+    conn = connect(str(DB))
 
     # Enable SHA256 extension (available in SQLite 3.45+)
     try:

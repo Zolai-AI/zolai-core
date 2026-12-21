@@ -115,7 +115,7 @@ def fix_version(src_name: str, version_id: int, abbrev: str, out_file: Path) -> 
                 seen.add(k)
                 fout.write(json.dumps({
                     "text": text,
-                    "language": "zolai",
+                    "language": "ctd",
                     "dialect": "tedim",
                     "source": src_name,
                     "reference": f"NAH.{ref}",   # standardize to NAH

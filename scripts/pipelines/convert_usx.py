@@ -63,7 +63,7 @@ def verses_to_jsonl(usx_dir: Path, output_path: Path) -> int:
             for verse in parse_usx(usx_file):
                 entry = {
                     "id": f"tb77-{verse.book}-{verse.chapter}-{verse.verse}",
-                    "language": "zolai",
+                    "language": "ctd",
                     "text": verse.text,
                     "source": "tb77",
                     "book": verse.book,

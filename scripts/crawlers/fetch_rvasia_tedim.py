@@ -116,7 +116,7 @@ def scrape_article(url: str, slug: str, section_name: str, sleep: float) -> dict
         "date": date_str,
         "body": body,
         "text": full_text,
-        "language": "zolai",
+        "language": "ctd",
         "locale": "tedim",
     }
 
