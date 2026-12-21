@@ -6,6 +6,23 @@ Part of the `zolai-ai` community org. This repo is one component in a multi-repo
 system (core / web / tauri / datasets / training / wiki). Read the six-file
 `context/` set at session start — it is the ground truth for **this repo only**.
 
+
+
+## Agent Tool Access — Full Permissions
+
+All agents in this repo have **full tool access** (not readonly):
+
+| Tool | Access | Purpose |
+|------|--------|---------|
+| Read | ✅ Full | Read any file in the repo |
+| Write | ✅ Full | Create and edit any file in the repo |
+| Shell | ✅ Full | Run any command (git, tests, deploy scripts) |
+| Web Search | ✅ Full | Search the web for documentation, references, solutions |
+| Web Fetch | ✅ Full | Fetch content from URLs |
+| Subagent | ✅ Full | Spawn specialist agents (planner, implementer, verifier, reviewer) |
+
+No agent is limited to readonly. Agents can read, write, execute, search, and fetch as needed to complete tasks autonomously.
+
 ## Shared Data
 - Corpora, datasets, and bulk artifacts live in the container shared folder at `../data` (relative to this repo). This is **not** committed to this repo — it is a shared, gitignored directory across the Zolai-AI org repos. Small metadata pointer files may be tracked; large bulk data is not.
 - See `../data/README.md` and `../data/DATA_INDEX.md` for data inventory.

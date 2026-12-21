@@ -1935,3 +1935,10 @@ Notes for verifier:
   - `docs/daily-bug-fix-routine.md` — daily bug fix (max 5/day)
   - `docs/opencode-kiro-agent-setup.md` — OpenCode/Kiro CLI setup
 - Agents fully autonomous within Peter's preferences; deploy on "deploy now"
+
+### 2026-12-22 — Full agent tool access (no readonly limits)
+
+- Updated AGENTS.md: all agents have full tool access (read, write, shell, web search, web fetch, subagent)
+- All agent app-dev docs part of zolai-core workspace scope
+- No agent is readonly — all can read, write, execute, search, and fetch as needed
+- Orchestra agents can autonomously build, test, commit, push, and deploy on Peter's "deploy now"
