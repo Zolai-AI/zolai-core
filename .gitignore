@@ -2,7 +2,9 @@
 .env
 .env.*
 !.env.example
-!.env.production.example
+# .env.production.example was force-tracked but contained real email addresses/secrets.
+# Removed from git tracking (git rm --cached) and now ignored; kept on disk locally.
+.env.production.example
 *.env.gemini
 __pycache__/
 *.pyc
@@ -48,3 +50,16 @@ prisma/migrations/
 prisma/node_modules/
 =*
 !.env.dev.example
+
+# Pre-existing unrelated dev scripts (kept off-track to keep the working tree clean;
+# these are not part of this session's scope and must not be committed here)
+scripts/cleansing/fill_staging_to_db.py
+scripts/data_pipeline/classify_word_domains.py
+scripts/data_pipeline/clean_generated_data.py
+scripts/data_pipeline/expand_domains_from_articles.py
+scripts/data_pipeline/gemini_validate_sentences.py
+scripts/data_pipeline/generate_sentences_from_usage.py
+scripts/data_pipeline/learn_meanings_from_bible.py
+scripts/data_pipeline/populate_word_usage_from_bible.py
+scripts/maintenance/backfill_language_tags_to_ctd.py
+scripts/study_zolai_text.py

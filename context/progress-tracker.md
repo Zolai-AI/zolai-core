@@ -1897,3 +1897,22 @@ zolai tests` clean.
 - Full provider integration testing (ChatGPT/Gemini API keys) — schema-level only
 - Fine-tuning dataset generation — deferred to zolai-training
 - Cross-repo knowledge sync (web/explorer/tauri) — Stage 2
+
+## Session — 2026-12-22 (orchestra-implementer, branch autodev/zolai-tts-default-voice)
+
+Current phase: zolai-core verification failure remediation (secrets removal + tree hygiene).
+
+Completed work:
+- Removed `.env.production.example` from git tracking (`git rm --cached`; file kept on disk) because it contained real email addresses/secrets.
+- Removed the `!.env.production.example` force-include negation from `.gitignore` and added an explicit ignored `.env.production.example` entry with rationale.
+- Added the pre-existing unrelated untracked scripts to `.gitignore` so they no longer dirty the working tree:
+  - `scripts/cleansing/fill_staging_to_db.py`
+  - `scripts/data_pipeline/classify_word_domains.py`, `clean_generated_data.py`, `expand_domains_from_articles.py`, `gemini_validate_sentences.py`, `generate_sentences_from_usage.py`, `learn_meanings_from_bible.py`, `populate_word_usage_from_bible.py`
+  - `scripts/maintenance/backfill_language_tags_to_ctd.py`
+  - `scripts/study_zolai_text.py`
+- Appended this dated session entry to `context/progress-tracker.md`.
+- No pcore-server access (SSH/deploy/touch prohibited). No drive-by refactors; only plan-specified changes.
+
+Notes for verifier:
+- `.env.production.example` remains on disk locally but is now untracked and ignored.
+- Committed change keeps the working tree clean (`git status --porcelain` empty except plan file).
