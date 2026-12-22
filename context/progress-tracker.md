@@ -1942,3 +1942,13 @@ Notes for verifier:
 - All agent app-dev docs part of zolai-core workspace scope
 - No agent is readonly — all can read, write, execute, search, and fetch as needed
 - Orchestra agents can autonomously build, test, commit, push, and deploy on Peter's "deploy now"
+
+### 2026-12-22 — NVIDIA Provider Proxy multi-key setup
+
+- Updated context/architecture.md: NVIDIA proxy architecture for Zolai AI
+- Updated context/ai-workflow-rules.md: proxy setup
+- Updated context/project-overview.md: proxy info
+- Updated AGENTS.md: NVIDIA proxy section
+- Proxy: 127.0.0.1:4310 → https://integrate.api.nvidia.com
+- Keys: /var/lib/openbot/.config/secrets/nvidia-keys.txt (hot-reload 15s)
+- Default model: nvidia/nemotron-3.5-super-vl-120b-a12b

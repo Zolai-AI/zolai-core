@@ -203,3 +203,21 @@ Each phase gate must pass before the next phase starts.
 - Framework: Python/FastAPI + Typer remain authoritative; `no @nestjs dependency found — do not add`.
 - Rust/Cargo: Cargo is Tauri native layer only (`../zolai-tauri/src-tauri/Cargo.toml`); no Rust service layer added.
 - No database migration, dependency edit, or new component was introduced by this alignment pass.
+
+---
+
+## NVIDIA Provider Proxy — Multi-Key Setup
+
+Zolai AI agents use the shared NVIDIA NIM proxy:
+
+- **Listen**: `127.0.0.1:4310` (loopback only)
+- **Upstream**: `https://integrate.api.nvidia.com`
+- **Keys file**: `/var/lib/openbot/.config/secrets/nvidia-keys.txt` (hot-reloaded every 15s)
+- **Service**: `openbot-nim-proxy.service` (User=openbot)
+- **Multi-key rotation**: round-robin, 429 cooldown 45s, 401/403 cooldown 5min, 5xx patient retry
+- **Docs**: `../pcore/pcore-openbot-ops/nim-proxy/NVIDIA-PROXY-PLATFORM-SETUP.md`
+
+OpenCode config routes NVIDIA provider through the proxy:
+`providers.nvidia.settings.baseURL = http://127.0.0.1:4310/v1`
+Default model: `nvidia/nemotron-3.5-super-vl-120b-a12b`
+

@@ -312,3 +312,17 @@ Full agent-deployable SDLC architecture:
   - No direct `sqlite3.connect` in `zolai/` code
   - No force-push to main/master
   - No sshd, port 22, EC2 security group changes
+
+---
+
+## NVIDIA Provider Proxy — Multi-Key Architecture
+
+Zolai AI agents use the shared NVIDIA NIM proxy:
+
+- **Proxy**: `127.0.0.1:4310` → `https://integrate.api.nvidia.com`
+- **Keys**: `/var/lib/openbot/.config/secrets/nvidia-keys.txt` (hot-reload 15s)
+- **Service**: `openbot-nim-proxy.service` (User=openbot)
+- **Multi-key rotation**: round-robin, 429 cooldown 45s, 401/403 cooldown 5min, 5xx patient retry
+- **OpenCode config**: `providers.nvidia.settings.baseURL = http://127.0.0.1:4310/v1`
+- **Default model**: `nvidia/nemotron-3.5-super-vl-120b-a12b`
+- **Docs**: `nim-proxy/NVIDIA-PROXY-PLATFORM-SETUP.md`

@@ -41,3 +41,16 @@ No agent is limited to readonly. All 14 SDLC agents can read, write, execute, se
 
 Orchestration loop: PLAN → DESIGN → BUILD → TEST → REVIEW → DEPLOY → OPERATE (strict order).
 Each phase gate must pass before the next phase starts.
+
+---
+
+## NVIDIA Provider Proxy — Multi-Key Setup
+
+Zolai AI uses the shared NVIDIA NIM proxy:
+
+- **Listen**: `127.0.0.1:4310` → `https://integrate.api.nvidia.com`
+- **Keys file**: `/var/lib/openbot/.config/secrets/nvidia-keys.txt` (hot-reloaded every 15s)
+- **Service**: `openbot-nim-proxy.service` (User=openbot)
+- **Multi-key rotation**: round-robin, 429 cooldown 45s, 401/403 cooldown 5min, 5xx patient retry
+- **OpenCode config**: `providers.nvidia.settings.baseURL = http://127.0.0.1:4310/v1`
+- **Default model**: `nvidia/nemotron-3.5-super-vl-120b-a12b`

@@ -222,3 +222,13 @@ All SDLC agents have **full tool access** (not readonly):
 | OPERATE | sre-agent, sre-agent-2, on-call-engineer |
 
 No agent is limited to readonly. All 14 SDLC agents can read, write, execute, search, and fetch autonomously.
+
+---
+
+## NVIDIA Provider Proxy
+
+Zolai AI agents route through the shared NVIDIA NIM proxy at `127.0.0.1:4310`:
+- Multi-key rotation, 429 cooldown, 5xx patient retry
+- Keys hot-reloaded every 15s
+- OpenCode `providers.nvidia.settings.baseURL` → `http://127.0.0.1:4310/v1`
+- Default model: `nvidia/nemotron-3.5-super-vl-120b-a12b`
