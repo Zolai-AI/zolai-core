@@ -176,6 +176,7 @@ PUBLIC_TOOLS: tuple[str, ...] = (
     "ipa_to_zolai",
     "ipa_round_trip",
     "pos_list",
+    "stt_languages",
 ) + MYANMAR_TOOLS
 
 #: The anonymous subset of :data:`PUBLIC_TOOLS` (the assistant's public set).
@@ -192,6 +193,7 @@ ANONYMOUS_TOOLS: frozenset[str] = frozenset(
         "ipa_to_zolai",
         "ipa_round_trip",
         "pos_list",
+        "stt_languages",
         *MYANMAR_TOOLS,
     }
 )

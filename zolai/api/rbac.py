@@ -349,6 +349,11 @@ MEMBER_PREFIXES: tuple[str, ...] = (
     # Declared member so ``classify_route`` stays honest for the completeness
     # guard in tests/test_rbac_public_matrix.py.
     "/api/v1/tts",
+    # ``/api/v1/stt`` — STT language listing (public) and transcription
+    # (public, graceful when zolai-stt is not wired).
+    # (``zolai/api/stt_router.py``). Declared public so the explorer can
+    # discover supported languages without a credential.
+    "/api/v1/stt",
 )
 
 #: Strict admin surface (401 anon in warn *and* enforce + scope-gated).

@@ -273,6 +273,16 @@ _STT_TRANSCRIBE_SCHEMA = _obj(
     required=["audio_url"],
 )
 
+_STT_LANGUAGES_SCHEMA = _obj(
+    {
+        "include_unavailable": {
+            "type": "boolean",
+            "default": False,
+            "description": "Include languages even when the STT backend is not wired.",
+        },
+    },
+)
+
 _IPA_CONVERT_SCHEMA = _obj(
     {
         "text": {
@@ -419,6 +429,16 @@ LINGUISTIC_SPECS: dict[str, ToolSpec] = {
             "description, ZVS 2018 example and active flag. Public — no credential needed."
         ),
         parameters=_POS_LIST_SCHEMA,
+        destructive=False,
+    ),
+    "stt_languages": ToolSpec(
+        name="stt_languages",
+        title="List supported STT languages",
+        description=(
+            "List languages supported by the STT (speech-to-text) backend. "
+            "Returns code, name and service_available flag. Public — no credential needed."
+        ),
+        parameters=_STT_LANGUAGES_SCHEMA,
         destructive=False,
     ),
     # ── Admin (full control — writes) ──────────────────────────────────
@@ -1389,6 +1409,16 @@ def _pos_update(inp: dict[str, Any]) -> Any:
 from sqlalchemy import insert  # noqa: E402
 
 
+def _stt_languages(inp: dict[str, Any]) -> Any:
+    """List supported STT languages."""
+    from ...api.stt_router import SUPPORTED_LANGUAGES, STT_SERVICE_AVAILABLE
+    return {
+        "languages": SUPPORTED_LANGUAGES,
+        "total": len(SUPPORTED_LANGUAGES),
+        "service_available": STT_SERVICE_AVAILABLE,
+    }
+
+
 LINGUISTIC_HANDLERS: dict[str, Callable[[dict[str, Any]], Any]] = {
     # Public
     "dictionary_search": _dictionary_search,
@@ -1397,6 +1427,7 @@ LINGUISTIC_HANDLERS: dict[str, Callable[[dict[str, Any]], Any]] = {
     "ipa_to_zolai": _ipa_to_zolai,
     "ipa_round_trip": _ipa_round_trip,
     "pos_list": _pos_list,
+    "stt_languages": _stt_languages,
     # Admin
     "dictionary_add": _dictionary_add,
     "dictionary_update": _dictionary_update,
