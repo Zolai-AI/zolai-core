@@ -661,7 +661,7 @@ def create_app() -> FastAPI:
     app.include_router(telegram_router)
     app.include_router(ipa_router)
     # STT — public reads, admin writes — BEFORE the catch-all.
-    app.include_router(stt_router, prefix="/api/v1")
+    app.include_router(stt_router)
     # W6 OAuth 2.1 for the MCP endpoint — RFC 8414/9728 discovery documents +
     # /oauth/{register,authorize,token}. It sits outside /api/v1, so it is
     # declared public in ``rbac`` (core#15): the default-deny gate passes it
