@@ -145,6 +145,10 @@ MEMBER_SCOPES: tuple[str, ...] = (
 #: one misclick away from being able to hand out ``superadmin``.
 #: ``pipeline:read`` / ``eval:read`` are the two learning-pipeline reads behind
 #: the admin-tier ``learning_run_status`` and ``learning_version_history`` tools.
+#: ``telegram:read`` / ``telegram:write`` gate the admin-panel bot surface
+#: (``/api/v1/telegram/bots*``, strict ``require_scope`` in ``telegram_router``):
+#: without them a signed-in admin 403s on every bot call.  Superadmin inherits
+#: both through the ``ADMIN_SCOPES`` superset below.
 ADMIN_EXTRA_SCOPES: tuple[str, ...] = (
     "apikey:manage",
     "settings:read",
@@ -157,6 +161,8 @@ ADMIN_EXTRA_SCOPES: tuple[str, ...] = (
     "quality:read",
     "pipeline:read",
     "eval:read",
+    "telegram:read",
+    "telegram:write",
 )
 SUPERADMIN_EXTRA_SCOPES: tuple[str, ...] = ("role:manage",)
 ADMIN_SCOPES: tuple[str, ...] = MEMBER_SCOPES + ADMIN_EXTRA_SCOPES

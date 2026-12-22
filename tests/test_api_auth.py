@@ -29,7 +29,7 @@ import pytest
 from fastapi.testclient import TestClient
 from prometheus_client.parser import Sample, text_string_to_metric_families
 
-from zolai.api import auth, session_auth
+from zolai.api import auth, session_auth, telegram_router
 from zolai.api.auth_middleware import reset_rate_limiter
 from zolai.api.server import create_app
 from zolai.data.database import DatabaseManager
@@ -421,6 +421,76 @@ def test_member_session_cannot_reach_the_admin_surface(
 
     assert response.status_code == 403
     assert response.json()["detail"]["action"] == "apikey:manage"
+
+
+def _telegram_bots_db_dep():
+    """The ``get_session`` callable the telegram router captured at import.
+
+    ``telegram_router`` binds ``Depends(get_manager().get_session)`` when the
+    module is imported, so the route's DB dependency is that import-time
+    singleton's bound method — not whatever ``get_manager()`` resolves to at
+    request time (the conftest isolation drops the singleton around every
+    test).  Overriding the captured callable itself is what reaches the route;
+    the lookup runs on the source router because the app holds included
+    routers lazily (FastAPI ``_IncludedRouter``), not as flat ``app.routes``.
+    """
+    route = next(
+        r
+        for r in telegram_router.router.routes
+        if getattr(r, "path", None) == "/api/v1/telegram/bots"
+        and "GET" in getattr(r, "methods", set())
+    )
+    for dep in route.dependant.dependencies:
+        if getattr(dep.call, "__qualname__", "") == "DatabaseManager.get_session":
+            return dep.call
+    raise AssertionError("telegram /bots route carries no get_session dependency")
+
+
+def test_admin_session_reaches_the_telegram_bots_surface(
+    client: TestClient, auth_db, tmp_path, monkeypatch
+) -> None:
+    """The admin-panel bot surface is scope-gated, and an admin *account* must
+    hold the gate: ``telegram:read`` in ``ADMIN_EXTRA_SCOPES`` lets the session
+    through ``require_scope("telegram:read", strict=True)``, where it used to
+    403 ``missing_scope``.
+    """
+    _enforce(monkeypatch)
+    token = _session_token(auth_db)
+
+    # Point the route's captured DB dependency at a throwaway empty database so
+    # the 200 proves the handler ran, not the production store.
+    tg_db = DatabaseManager(f"sqlite:///{tmp_path / 'telegram_http.db'}")
+    tg_db.init_db()
+
+    def _empty_session():
+        return tg_db.get_session()
+
+    client.app.dependency_overrides[_telegram_bots_db_dep()] = _empty_session
+    try:
+        response = client.get("/api/v1/telegram/bots", headers=_auth_headers_raw(token))
+    finally:
+        client.app.dependency_overrides.clear()
+        tg_db.dispose()
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_member_session_still_gets_403_on_telegram_bots(
+    client: TestClient, auth_db, monkeypatch
+) -> None:
+    """The fix widens admin, never member: the member tier holds no telegram
+    scope, so the router's strict check keeps denying the session.
+    """
+    _enforce(monkeypatch)
+    token = _session_token(auth_db, username="member1", role="member")
+
+    response = client.get("/api/v1/telegram/bots", headers=_auth_headers_raw(token))
+
+    assert response.status_code == 403
+    detail = response.json()["detail"]
+    assert detail["action"] == "telegram:read"
+    assert detail["reason"] == "missing_scope"
 
 
 def test_session_token_is_strict_in_warn_mode(
