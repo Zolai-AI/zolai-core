@@ -5,10 +5,12 @@ Provides /api/v1/stt/* endpoints for speech transcription.
 
 Routes:
     GET  /api/v1/stt/languages  — supported transcription languages
-    POST /api/v1/stt/transcribe — transcribe audio to Zolai text
+    POST /api/v1/stt/transcribe — transcribe audio to Zolai text, with local TTS audio output
 
 STT delegates to the zolai-stt service when available; otherwise returns a
 graceful response so the explorer frontend can render an honest state.
+When transcription produces text, local TTS synthesis is attempted so the
+result can be spoken back ("local speak").
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ class TranscribeResponse(BaseModel):
     confidence: Optional[float] = None
     service_available: bool
     note: Optional[str] = None
+    audio_url: Optional[str] = None  # Local TTS audio URL for "speak back"
 
 
 # ── Routes ─────────────────────────────────────────────────────────────────
@@ -76,7 +79,12 @@ async def stt_transcribe(
 
     When an external STT service (zolai-stt) is wired, this delegates to it.
     Otherwise returns a graceful response indicating the service is not yet
-    available, so the explorer can render an honest state rather than failing.
+    available, so the explorer frontend can render an honest state rather than
+    failing.
+
+    When transcription produces text, local TTS synthesis is attempted so the
+    result can be spoken back ("local speak") — an ``audio_url`` is returned
+    when TTS succeeds.
     """
     if language not in SUPPORTED_LANGUAGES:
         raise HTTPException(
@@ -96,9 +104,74 @@ async def stt_transcribe(
                 "STT service not yet wired. Deploy zolai-stt and set "
                 "STT_SERVICE_AVAILABLE=True to enable transcription."
             ),
+            audio_url=None,
         )
 
     # When wired, delegate to zolai-stt here.
-    raise HTTPException(
-        status_code=501, detail="STT transcription not implemented"
+    text = ""
+    try:
+        from zolai_stt import transcribe as stt_transcribe_fn  # type: ignore
+
+        text = stt_transcribe_fn(audio.file, language=language) or ""
+    except ImportError:
+        pass
+    except Exception as exc:
+        logger.exception("STT transcription failed")
+        raise HTTPException(
+            status_code=500, detail=f"STT transcription failed: {exc}"
+        ) from exc
+
+    # Attempt local TTS "speak back" of the transcribed text.
+    audio_url: Optional[str] = None
+    if text.strip():
+        try:
+            from ..api.tts_backend import synthesize_to_wav, synthesize_mms
+            from pathlib import Path
+            import hashlib
+            import os
+
+            VOICES_DIR = Path(os.environ.get("ZOLAI_TTS_VOICES_DIR", "voice_models")).resolve()
+            TTS_AUDIO_DIR = Path(
+                os.environ.get("ZOLAI_TTS_AUDIO_DIR", "data/tts_audio")
+            ).resolve()
+            TTS_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+
+            voice = "zolai-default"
+            safe_voice = voice.replace("/", "_").replace("\\", "_")
+            voice_path = VOICES_DIR / f"{safe_voice}.onnx"
+
+            if voice_path.is_file():
+                wav_bytes = synthesize_to_wav(
+                    text=text, voice_path=voice_path, speed=1.0
+                )
+            else:
+                # Fall back to MMS-TTS
+
+                mms_model = "facebook/mms-tts-ctd"
+                _mms_lang = {"ctd": "ctd", "en": "eng", "my": "mya"}.get(
+                    language, language
+                )
+                wav_bytes = synthesize_mms(
+                    text=text, model_name=mms_model, language=_mms_lang, speed=1.0
+                )
+
+            digest = hashlib.sha256(
+                f"{voice}:{text}:1.0:{language}".encode("utf-8")
+            ).hexdigest()[:16]
+            filename = f"stt-{safe_voice}-{digest}.wav"
+            filepath = TTS_AUDIO_DIR / filename
+            if not filepath.exists():
+                filepath.write_bytes(wav_bytes)
+            audio_url = f"/api/v1/tts/audio/{filename}"
+        except Exception:
+            logger.exception("Local TTS speak-back failed")
+            # Don't fail the whole request if TTS fails — still return the text.
+
+    return TranscribeResponse(
+        text=text,
+        language=language,
+        confidence=None,
+        service_available=True,
+        note=None,
+        audio_url=audio_url,
     )

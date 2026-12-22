@@ -4,17 +4,18 @@ Sentence / translation-pair check API router.
 Mounted under ``/api/v1/sentences`` (registered **before** the ``server.py`` catch-all):
 
 - ``POST /api/v1/sentences/check`` — sentence/translation pair check (Gemini + ZVS 2018)
+- ``GET  /api/v1/sentences/list`` — paginated list of all sentence checks (ZO↔EN pairs)
 
-Public read surface: anonymous callers may check sentences.  Results are stored
-with ``review_status='pending_review'`` — never auto-verified.  Admin can later
-verify/reject via /api/v1/admin/sentences.
+Public read surface: anonymous callers may check sentences and list sentence pairs.
+Results are stored with ``review_status='pending_review'`` — never auto-verified.
+Admin can later verify/reject via /api/v1/admin/sentences.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from ..data.database import get_manager
@@ -44,6 +45,30 @@ class SentenceCheckResponse(BaseModel):
     gemini_confidence: float | None
     review_status: str
     created_at: str
+
+
+class SentenceListItem(BaseModel):
+    """One row in the paginated sentence list."""
+    id: int
+    zolai_text: str
+    english_text: str | None
+    direction: str
+    zvs_compliant: bool
+    sov_valid: bool
+    gemini_verdict: str | None
+    gemini_confidence: float | None
+    review_status: str
+    source: str
+    created_at: str
+
+
+class SentenceListResponse(BaseModel):
+    """Paginated sentence list."""
+    items: list[SentenceListItem]
+    limit: int
+    offset: int
+    total: int
+    has_more: bool
 
 
 def _check_zvs(text: str) -> tuple[bool, list[str]]:
@@ -211,3 +236,66 @@ def sentences_check(
             code="sentence_check_failed",
             message="The sentence check could not be completed.",
         ) from exc
+
+
+@router.get("/list", response_model=SentenceListResponse, summary="List sentence checks (paginated)")
+def sentences_list(
+    limit: int = Query(50, ge=1, le=500, description="Page size"),
+    offset: int = Query(0, ge=0, description="Page offset"),
+    review_status: str | None = Query(default=None, description="Filter by review_status"),
+    direction: str | None = Query(default=None, description="Filter by direction (zo-en | en-zo | both)"),
+) -> SentenceListResponse:
+    """List all sentence checks (ZO↔EN translation pairs), paginated.
+
+    Public read endpoint — shows what sentence pairs exist in the system,
+    with Zolai text, English translation, direction, and review status.
+    """
+    if direction is not None and direction not in ("zo-en", "en-zo", "both"):
+        raise HTTPException(
+            status_code=400,
+            detail=api_error("bad_direction", "direction must be zo-en, en-zo, or both"),
+        )
+
+    mgr = get_manager()
+    with mgr.engine.connect() as conn:
+        from sqlalchemy import MetaData, Table, select, func
+
+        metadata = MetaData()
+        table = Table("sentence_checks", metadata, autoload_with=mgr.engine)
+        stmt = select(table)
+        if review_status:
+            stmt = stmt.where(table.c.review_status == review_status)
+        if direction:
+            stmt = stmt.where(table.c.direction == direction)
+        total = conn.execute(
+            select(func.count()).select_from(table).where(
+                (table.c.review_status == review_status if review_status else True)
+                & (table.c.direction == direction if direction else True)
+            )
+        ).scalar_one()
+        stmt = stmt.order_by(table.c.created_at.desc()).offset(offset).limit(limit)
+        rows = conn.execute(stmt).fetchall()
+
+    items = [
+        SentenceListItem(
+            id=row.id,
+            zolai_text=row.zolai_text,
+            english_text=row.english_text,
+            direction=row.direction,
+            zvs_compliant=bool(row.zvs_compliant),
+            sov_valid=bool(row.sov_valid),
+            gemini_verdict=row.gemini_verdict,
+            gemini_confidence=row.gemini_confidence,
+            review_status=row.review_status,
+            source=row.source,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+    return SentenceListResponse(
+        items=items,
+        limit=limit,
+        offset=offset,
+        total=total,
+        has_more=(offset + limit) < total,
+    )
