@@ -228,6 +228,7 @@ PUBLIC_ROUTES: tuple[tuple[str | None, str], ...] = (
     ("GET", "/api/v1/dictionary/word"),
     # Public sentence/translation-pair check (Gemini + ZVS).
     ("POST", "/api/v1/sentences/check"),
+    ("GET", "/api/v1/sentences/list"),
     # Public Gemini content generation (ZVS-validated output).
     ("POST", "/api/v1/gemini/generate"),
     # Multi-agent learning, read side + the orchestrator itself. Learning is
