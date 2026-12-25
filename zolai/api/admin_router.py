@@ -23,6 +23,7 @@ routes); admin writes everything here.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -487,22 +488,47 @@ def admin_sentences_list(
     review_status: str | None = Query(default=None, description="Filter by review_status"),
     _key: dict = Depends(rbac.require_role(rbac.ROLE_ADMIN)),
 ) -> dict[str, Any]:
-    """List sentence check results. Admin only."""
+    """List sentence check results. Admin only.
+    Reads from canonical_sentences since sentence_checks is no longer populated.
+    Review status is stored in the grammar JSON column.
+    """
     mgr = get_manager()
     with mgr.engine.connect() as conn:
         from sqlalchemy import MetaData, Table, select, func
 
         metadata = MetaData()
-        table = Table("sentence_checks", metadata, autoload_with=mgr.engine)
+        table = Table("canonical_sentences", metadata, autoload_with=mgr.engine)
         stmt = select(table)
         if review_status:
-            stmt = stmt.where(table.c.review_status == review_status)
-        total = conn.execute(select(func.count()).select_from(table).where(
-            table.c.review_status == review_status if review_status else True
-        )).scalar_one()
-        stmt = stmt.offset(offset).limit(limit)
+            # Filter in Python since review_status is in grammar JSON
+            pass
+        total = conn.execute(select(func.count()).select_from(table)).scalar_one()
+        stmt = stmt.order_by(table.c.created_at.desc()).offset(offset).limit(limit)
         rows = conn.execute(stmt).fetchall()
-    items = [_row_to_sentence(dict(row._mapping)) for row in rows]
+
+    items = []
+    for row in rows:
+        grammar = json.loads(row.grammar) if row.grammar else {}
+        rs = grammar.get("review_status", "pending_review")
+        if review_status and rs != review_status:
+            continue
+        items.append({
+            "id": row.id,
+            "zolai_text": row.text,
+            "english_text": row.translation,
+            "direction": "zo-en",
+            "zvs_compliant": False,
+            "sov_valid": False,
+            "gemini_verdict": None,
+            "gemini_confidence": None,
+            "review_status": rs,
+            "source": row.source_hash,
+            "created_at": row.created_at,
+        })
+
+    # Paginate after filtering
+    filtered_total = len(items)
+    items = items[offset : offset + limit]
     return {
         "items": items,
         "limit": limit,
@@ -531,7 +557,7 @@ def admin_sentence_verify(
             from sqlalchemy import MetaData, Table, select, update
 
             metadata = MetaData()
-            table = Table("sentence_checks", metadata, autoload_with=mgr.engine)
+            table = Table("canonical_sentences", metadata, autoload_with=mgr.engine)
 
             existing = conn.execute(select(table).where(table.c.id == check_id)).first()
             if not existing:
@@ -540,21 +566,24 @@ def admin_sentence_verify(
                     detail=api_error("check_not_found", f"Sentence check {check_id} not found"),
                 )
 
-            update_data = {
-                "review_status": body.review_status,
-                "reviewed_by": "admin",
-                "reviewed_at": stamp(),
-                "reviewer_notes": body.reviewer_notes or "",
-            }
-            conn.execute(update(table).where(table.c.id == check_id).values(update_data))
+            # Read current grammar, update review_status, write back
+            grammar = json.loads(existing.grammar) if existing.grammar else {}
+            grammar["review_status"] = body.review_status
+            grammar["reviewed_by"] = "admin"
+            grammar["reviewed_at"] = stamp()
+            grammar["reviewer_notes"] = body.reviewer_notes or ""
+
+            conn.execute(
+                update(table).where(table.c.id == check_id).values(grammar=json.dumps(grammar))
+            )
 
             # Audit log
             audit_table = Table("data_audit_log", metadata, autoload_with=mgr.engine)
             conn.execute(
                 insert(audit_table).values(
-                    table_name="sentence_checks",
+                    table_name="canonical_sentences",
                     row_id=check_id,
-                    field="review",
+                    field="review_status",
                     old_value=None,
                     new_value=str(update_data),
                     changed_at=stamp(),

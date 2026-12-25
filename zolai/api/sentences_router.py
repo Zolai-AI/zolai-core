@@ -298,7 +298,7 @@ def sentences_list(
         )
 
     # Paginate after filtering
-    total = len(items)
+    filtered_total = len(items)
     items = items[offset : offset + limit]
     has_more = (offset + limit) < total
 
