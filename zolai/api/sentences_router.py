@@ -13,6 +13,7 @@ Admin can later verify/reject via /api/v1/admin/sentences.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -249,6 +250,10 @@ def sentences_list(
 
     Public read endpoint — shows what sentence pairs exist in the system,
     with Zolai text, English translation, direction, and review status.
+
+    Reads from ``canonical_sentences`` (the master corpus table) since the
+    legacy ``sentence_checks`` table is no longer populated by the heartbeat
+    worker. Review status is stored in the ``grammar`` JSON column.
     """
     if direction is not None and direction not in ("zo-en", "en-zo", "both"):
         raise HTTPException(
@@ -261,41 +266,46 @@ def sentences_list(
         from sqlalchemy import MetaData, Table, select, func
 
         metadata = MetaData()
-        table = Table("sentence_checks", metadata, autoload_with=mgr.engine)
+        table = Table("canonical_sentences", metadata, autoload_with=mgr.engine)
         stmt = select(table)
-        if review_status:
-            stmt = stmt.where(table.c.review_status == review_status)
-        if direction:
-            stmt = stmt.where(table.c.direction == direction)
-        total = conn.execute(
-            select(func.count()).select_from(table).where(
-                (table.c.review_status == review_status if review_status else True)
-                & (table.c.direction == direction if direction else True)
-            )
-        ).scalar_one()
+        total = conn.execute(select(func.count()).select_from(table)).scalar_one()
         stmt = stmt.order_by(table.c.created_at.desc()).offset(offset).limit(limit)
         rows = conn.execute(stmt).fetchall()
 
-    items = [
-        SentenceListItem(
-            id=row.id,
-            zolai_text=row.zolai_text,
-            english_text=row.english_text,
-            direction=row.direction,
-            zvs_compliant=bool(row.zvs_compliant),
-            sov_valid=bool(row.sov_valid),
-            gemini_verdict=row.gemini_verdict,
-            gemini_confidence=row.gemini_confidence,
-            review_status=row.review_status,
-            source=row.source,
-            created_at=row.created_at,
+    items = []
+    for row in rows:
+        grammar = json.loads(row.grammar) if row.grammar else {}
+        review_status_val = grammar.get("review_status", "pending_review")
+
+        # Filter by review_status in Python (stored in grammar JSON)
+        if review_status and review_status_val != review_status:
+            continue
+
+        items.append(
+            SentenceListItem(
+                id=row.id,
+                zolai_text=row.text,
+                english_text=row.translation,
+                direction="zo-en",  # canonical_sentences doesn't store direction per-sentence
+                zvs_compliant=False,
+                sov_valid=False,
+                gemini_verdict=None,
+                gemini_confidence=None,
+                review_status=review_status_val,
+                source=row.source_hash,
+                created_at=row.created_at,
+            )
         )
-        for row in rows
-    ]
+
+    # Paginate after filtering
+    total = len(items)
+    items = items[offset : offset + limit]
+    has_more = (offset + limit) < total
+
     return SentenceListResponse(
         items=items,
         limit=limit,
         offset=offset,
         total=total,
-        has_more=(offset + limit) < total,
+        has_more=has_more,
     )
