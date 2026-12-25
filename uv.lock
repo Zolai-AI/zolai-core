@@ -4179,6 +4179,11 @@ webapi = [
     { name = "gemini-webapi" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "accelerate", marker = "extra == 'gpu'", specifier = ">=1.15.0" },
@@ -4251,3 +4256,6 @@ requires-dist = [
     { name = "zolai", extras = ["webapi"], marker = "extra == 'server'" },
 ]
 provides-extras = ["ml", "gpu", "gui", "gemini", "dev", "desktop", "webapi", "server", "full"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=9.1.1" }]
