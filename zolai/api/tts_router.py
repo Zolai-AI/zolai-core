@@ -175,7 +175,12 @@ async def get_audio(filename: str):
     filepath = TTS_AUDIO_DIR / safe_name
     if not filepath.exists():
         raise HTTPException(status_code=404, detail="Audio file not found")
-    return FileResponse(path=str(filepath), media_type="audio/wav", filename=safe_name)
+    return FileResponse(
+        path=str(filepath),
+        media_type="audio/wav",
+        filename=safe_name,
+        content_disposition_type="inline",
+    )
 
 
 @router.get("/voices/local", response_model=VoicesListResponse)
