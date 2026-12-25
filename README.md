@@ -214,7 +214,7 @@ are processed into our own cleaned, ZVS-2018-aligned database at `data/zolai.db`
 ## API Server
 
 ```bash
-zolai-api serve --host 0.0.0.0 --port 8000
+zolai-api serve --host 0.0.0.0 --port 8001
 ```
 
 ### Core Endpoints
