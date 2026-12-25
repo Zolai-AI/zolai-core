@@ -82,6 +82,7 @@ dependencies = [
     "python-multipart>=0.0.34",
     "onnxruntime>=1.32.0",
     "redis>=8.2.0",
+    "websockets>=17.3",
 ]
 
 [project.optional-dependencies]

@@ -20,9 +20,11 @@
 # so nothing is written into the checkout.
 #
 # Environment overrides:
-#   ZOLAI_API_PORT      API port             (default 8001)
-#   ZOLAI_STUDIO_PORT   Studio port          (default 5173)
+#   ZOLAI_API_PORT      API / one-port serve (default 8001)
+#   ZOLAI_STUDIO_PORT   Vite listen port     (default 5173; internal)
 #   ZOLAI_UPSTREAM      API URL the studio proxies to (default :$ZOLAI_API_PORT)
+#   ZOLAI_STUDIO_DEV_URL  Vite origin the API proxies for HMR + studio HTML
+#                       (default http://127.0.0.1:$ZOLAI_STUDIO_PORT)
 #   ZOLAI_STUDIO_DIR    Studio checkout      (default ../zolai-explorer)
 #   ZOLAI_DEV_RUN_DIR   pid/log directory    (default /tmp/zolai-dev)
 #   ZOLAI_DATA_ROOT     data root            (default $WORKSPACE/data)
@@ -128,7 +130,8 @@ start_api() {
   say "starting API  :$API_PORT (nginx parity, 127.0.0.1, reload on change)"
   (
     cd "$CORE"
-    exec setsid "$py" -m uvicorn zolai.api.server:app \
+    exec setsid env ZOLAI_STUDIO_DEV_URL="${ZOLAI_STUDIO_DEV_URL:-http://127.0.0.1:${STUDIO_PORT}}" \
+      "$py" -m uvicorn zolai.api.server:app \
       --host 127.0.0.1 --port "$API_PORT" \
       --reload --reload-dir zolai >>"$log" 2>&1
   ) &
@@ -171,12 +174,14 @@ start_studio() {
   (
     cd "$STUDIO_DIR"
     exec setsid env ZOLAI_UPSTREAM="$UPSTREAM" \
+      ZOLAI_SERVE_PORT="$API_PORT" \
+      VITE_API_BASE=/api/v1 \
       "$bun" run dev --host 127.0.0.1 --port "$STUDIO_PORT" >>"$log" 2>&1
   ) &
   echo "$!" >"$pf"
 
   if wait_http "http://127.0.0.1:$STUDIO_PORT/" 60 "$pf" "$log"; then
-    ok "Studio ready  http://127.0.0.1:$STUDIO_PORT/  (pid $(cat "$pf"))"
+    ok "Studio ready  http://127.0.0.1:$API_PORT/  (Vite :$STUDIO_PORT, pid $(cat "$pf"))"
   else
     err "Studio did not answer in 60s — last log lines:"
     tail -n 20 "$log" >&2 || true
@@ -243,7 +248,7 @@ status_one() {
 
 status_all() {
   status_one api "$API_PORT" "http://127.0.0.1:$API_PORT/health"
-  status_one studio "$STUDIO_PORT" "http://127.0.0.1:$STUDIO_PORT/"
+  status_one studio "$STUDIO_PORT" "http://127.0.0.1:$API_PORT/"
   say "logs: $(logfile api)  $(logfile studio)"
 }
 

@@ -373,6 +373,15 @@ class ApiKeyMiddleware:
             await self.app(scope, receive, send)
             return
 
+        # Local one-port studio: Vite modules and SPA documents are not API
+        # credentials. Keep the gate on /api, /health exemptions, and the
+        # unversioned JSON mounts.
+        from .studio_dev import is_studio_frontend_path, studio_dev_enabled
+
+        if studio_dev_enabled() and is_studio_frontend_path(path):
+            await self.app(scope, receive, send)
+            return
+
         token = extract_key(scope.get("headers"))
         record: dict[str, Any] | None = None
         if token:

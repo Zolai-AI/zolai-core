@@ -296,7 +296,12 @@ class SecurityHeadersMiddleware:
         async def send_wrapper(message) -> None:
             if message.get("type") == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                for name, value in SECURITY_HEADERS.items():
+                chosen = SECURITY_HEADERS
+                from .studio_dev import STUDIO_DEV_CSP, is_studio_frontend_path, studio_dev_enabled
+
+                if studio_dev_enabled() and is_studio_frontend_path(str(scope.get("path") or "")):
+                    chosen = {**SECURITY_HEADERS, "Content-Security-Policy": STUDIO_DEV_CSP}
+                for name, value in chosen.items():
                     headers[name] = value
             await send(message)
 

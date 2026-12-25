@@ -59,6 +59,7 @@ from ..api.record_review_router import router as record_review_router
 from ..api.records_router import router as records_router
 from ..api.role_requests_router import router as role_requests_router
 from ..api.security import SecurityHeadersMiddleware, cors_kwargs, get_cors_origins
+from ..api.studio_dev import StudioDevHtmlMiddleware, proxy_studio_http, proxy_studio_websocket, studio_dev_enabled
 from ..api.teaching_router import router as teaching_router
 from ..api.telegram_router import router as telegram_router
 from ..api.tts import router as tts_router
@@ -676,8 +677,10 @@ def create_app() -> FastAPI:
     _FRONTEND_DIR = config.paths.frontend
 
     @app.get("/")
-    def serve_frontend():
-        """Serve the desktop app HTML."""
+    async def serve_frontend(request: Request):
+        """Serve the desktop app HTML, or the Studio Vite app in local one-port dev."""
+        if studio_dev_enabled():
+            return await proxy_studio_http(request)
         html_path = _FRONTEND_DIR / "index.html"
         if html_path.exists():
             return FileResponse(str(html_path))
@@ -696,6 +699,11 @@ def create_app() -> FastAPI:
     # HTTP metrics: added last so it wraps everything above; labels are route
     # templates only (never raw paths), so cardinality stays bounded.
     app.add_middleware(MetricsMiddleware)
+    # Local one-port studio: HTML navigations to /settings and /review must
+    # receive the SPA, not the colliding JSON handlers. JSON clients keep Accept
+    # without text/html and still hit the API. Added before SecurityHeaders so
+    # the proxied document still gets the studio CSP.
+    app.add_middleware(StudioDevHtmlMiddleware)
     # Hardening headers on *every* response (core#17). Added last/outermost so
     # 401/429 (ApiKeyMiddleware) and CORS preflight responses carry them too;
     # no request filtering, so large /rag payloads are untouched.
@@ -1841,8 +1849,18 @@ def create_app() -> FastAPI:
         return {"results": results, "count": len(results)}
 
     # === Static File Serving (last route - catch-all) ===
+    @app.websocket("/")
+    async def studio_hmr_root(websocket: WebSocket):
+        """Vite HMR websocket on the API serve port (local one-port dev only)."""
+        await proxy_studio_websocket(websocket)
+
+    @app.websocket("/{path:path}")
+    async def studio_hmr_path(websocket: WebSocket, path: str):
+        """Vite HMR websocket for nested paths (local one-port dev only)."""
+        await proxy_studio_websocket(websocket)
+
     @app.get("/{path:path}", include_in_schema=False)
-    def serve_static(path: str, request: Request):
+    async def serve_static(path: str, request: Request):
         """Serve static files (CSS/JS/images only).
 
         Last route. Anything that is not a real file is a genuine 404 -- it must
@@ -1869,6 +1887,8 @@ def create_app() -> FastAPI:
                 if route.matches(scope)[0] is Match.FULL:
                     return RedirectResponse(candidate, status_code=307)
             raise HTTPException(status_code=404, detail="Not found")
+        if studio_dev_enabled():
+            return await proxy_studio_http(request)
         file_path = (_FRONTEND_DIR / path).resolve()
         try:
             file_path.relative_to(_FRONTEND_DIR.resolve())
