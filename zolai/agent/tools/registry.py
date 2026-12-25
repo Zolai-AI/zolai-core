@@ -51,6 +51,7 @@ from .render import render_many
 from .telegram import ALL_SPECS as TELEGRAM_SPECS
 from .telegram import TOOL_NAMES as TELEGRAM_TOOL_NAMES_LIST
 from .types import ToolSpec, ToolSpecError
+from .zolai_context import ZOLAI_CONTEXT_SPECS, ZOLAI_CONTEXT_TOOL_NAMES
 
 _OBJ = "object"
 
@@ -177,6 +178,8 @@ PUBLIC_TOOLS: tuple[str, ...] = (
     "ipa_round_trip",
     "pos_list",
     "stt_languages",
+    "zolai_context",
+    "zolai_system_prompt",
 ) + MYANMAR_TOOLS
 
 #: The anonymous subset of :data:`PUBLIC_TOOLS` (the assistant's public set).
@@ -194,6 +197,8 @@ ANONYMOUS_TOOLS: frozenset[str] = frozenset(
         "ipa_round_trip",
         "pos_list",
         "stt_languages",
+        "zolai_context",
+        "zolai_system_prompt",
         *MYANMAR_TOOLS,
     }
 )
@@ -341,6 +346,9 @@ SPECS: dict[str, ToolSpec] = {
     # Telegram bot management — admin-only lifecycle and stats tools
     # (zolai/agent/tools/telegram.py).
     **{spec.name: spec for spec in TELEGRAM_SPECS},
+    # Zolai context injection — public tools that make any AI model natively
+    # Zolai-expert via MCP context injection (zolai/agent/tools/zolai_context.py).
+    **ZOLAI_CONTEXT_SPECS,
 }
 
 

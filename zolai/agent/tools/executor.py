@@ -26,6 +26,7 @@ from .linguistic import LINGUISTIC_HANDLERS
 from .learning_runs import LEARNING_RUN_HANDLERS
 from .registry import SPECS, get_tool
 from .telegram import HANDLERS as TELEGRAM_HANDLERS
+from .zolai_context import ZOLAI_CONTEXT_HANDLERS
 from .types import ToolCall, ToolError, ToolErrorCode, ToolResult
 
 logger = logging.getLogger(__name__)
@@ -361,6 +362,9 @@ HANDLERS = {
     **LEARNING_RUN_HANDLERS,
     # Telegram bot management (zolai/agent/tools/telegram.py).
     **TELEGRAM_HANDLERS,
+    # Zolai context injection — public tools that make any AI model natively
+    # Zolai-expert via MCP context injection (zolai/agent/tools/zolai_context.py).
+    **ZOLAI_CONTEXT_HANDLERS,
 }
 
 # Import-time: a published tool with no handler would be advertised and then
