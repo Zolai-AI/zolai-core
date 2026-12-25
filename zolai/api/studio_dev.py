@@ -53,7 +53,8 @@ STUDIO_DEV_CSP = (
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; "
     "font-src 'self'; "
-    "connect-src 'self' ws: wss:"
+    "connect-src 'self' ws: wss:; "
+    "media-src 'self' blob:"
 )
 
 _VITE_PREFIXES = (
