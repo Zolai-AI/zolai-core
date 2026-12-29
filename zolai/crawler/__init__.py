@@ -108,7 +108,12 @@ class WebFetcher:
         self.client = httpx.Client(
             timeout=15,
             follow_redirects=True,
-            headers={"User-Agent": config.user_agent},
+            headers={
+                "User-Agent": config.user_agent,
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                "Accept-Language": "en-US,en;q=0.5",
+                "Referer": "https://www.google.com/",
+            },
         )
 
     def fetch(self, url: str) -> Optional[str]:

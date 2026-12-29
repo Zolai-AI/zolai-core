@@ -34,7 +34,7 @@ MIN_SENTENCE_LENGTH = 10
 MAX_SENTENCE_LENGTH = 5000
 DUP_SIMILARITY_THRESHOLD = 0.85
 MIN_ZOLAI_DENSITY = 0.3
-USER_AGENT = "ZolaiToolkit/1.0 (Language Research)"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
 
 # ══════════════════════════════════════════════════════════════════════════════
