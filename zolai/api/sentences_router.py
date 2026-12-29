@@ -300,12 +300,12 @@ def sentences_list(
     # Paginate after filtering
     filtered_total = len(items)
     items = items[offset : offset + limit]
-    has_more = (offset + limit) < total
+    has_more = (offset + limit) < filtered_total
 
     return SentenceListResponse(
         items=items,
         limit=limit,
         offset=offset,
-        total=total,
+        total=filtered_total,
         has_more=has_more,
     )
