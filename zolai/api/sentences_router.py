@@ -263,13 +263,15 @@ def sentences_list(
 
     mgr = get_manager()
     with mgr.engine.connect() as conn:
-        from sqlalchemy import MetaData, Table, select, func
+        from sqlalchemy import MetaData, Table, select
 
         metadata = MetaData()
         table = Table("canonical_sentences", metadata, autoload_with=mgr.engine)
-        stmt = select(table)
-        total = conn.execute(select(func.count()).select_from(table)).scalar_one()
-        stmt = stmt.order_by(table.c.created_at.desc()).offset(offset).limit(limit)
+        # Fetch every row ordered by creation; review_status lives in the JSON
+        # grammar column so it cannot be pushed into a WHERE clause portably,
+        # and offset/limit must be applied *after* filtering (not before) so a
+        # filtered page never comes back empty.
+        stmt = select(table).order_by(table.c.created_at.desc())
         rows = conn.execute(stmt).fetchall()
 
     items = []
@@ -297,7 +299,7 @@ def sentences_list(
             )
         )
 
-    # Paginate after filtering
+    # Paginate *after* filtering so `total`/`has_more` reflect the filtered set.
     filtered_total = len(items)
     items = items[offset : offset + limit]
     has_more = (offset + limit) < filtered_total

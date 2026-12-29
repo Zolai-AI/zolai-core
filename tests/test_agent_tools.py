@@ -17,6 +17,7 @@ import pytest
 from zolai.agent.tools import executor as exec_mod
 from zolai.agent.tools.registry import (
     ADMIN_TOOLS,
+    ANONYMOUS_TOOLS,
     PUBLIC_TOOLS,
     SPECS,
     allow_list,
@@ -111,18 +112,13 @@ class TestRegistry:
         assert SPECS["web_search"].requires_network is True
 
     def test_allow_list_scopes(self) -> None:
+        # allow_list("public") is the anonymous retrieval/analysis set
+        # (ANONYMOUS_TOOLS); PUBLIC_TOOLS additionally holds member-only
+        # analysis tools (word_related, analyze_text). The allow-list must
+        # mirror ANONYMOUS_TOOLS exactly.
         public = allow_list("public")
-        assert public == {
-            "rag_search",
-            "dictionary_lookup",
-            "word_evidence",
-            "verse_lookup",
-            "grammar_check",
-            "search_myanmar_dictionary",
-            "translate_zo_to_myanmar",
-            "translate_myanmar_to_zo",
-        }
-        assert public <= allow_list("member") <= allow_list("admin")
+        assert public == frozenset(ANONYMOUS_TOOLS)
+        assert public < allow_list("member") < allow_list("admin")
         assert "provider_status" in allow_list("admin")
         assert "provider_status" not in allow_list("member")
 
