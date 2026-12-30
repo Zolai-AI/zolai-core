@@ -1,4 +1,19 @@
 # Progress Tracker
+## 2026-12-30 (STT event-loop offloading)
+
+- Offloaded enabled synchronous `zolai_stt.transcribe` calls through Starlette's
+  worker threadpool while retaining the uploaded file for the awaited call.
+- Moved speak-back model inference, directory setup, cache-file write, and audio
+  URL construction into one synchronous helper invoked through the same worker
+  boundary. Speak-back remains best effort and returns `audio_url: null` when it
+  fails.
+- Added router-isolated regressions for worker-thread execution, concurrent
+  heartbeat responsiveness, stable success/error contracts, disabled service,
+  unsupported language, missing backend, and synthesis failure. No model or
+  data download is required.
+- No endpoint, schema, database, dependency, TTS cache internals, Explorer,
+  deployment, or canonical linguistic data changed.
+
 ## 2026-12-30 (RAG offload test route isolation)
 
 - Isolated the RAG offload regression suite to a minimal FastAPI application

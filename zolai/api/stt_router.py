@@ -20,6 +20,7 @@ from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from .errors import internal_http_error
 
@@ -53,6 +54,42 @@ class TranscribeResponse(BaseModel):
     service_available: bool
     note: Optional[str] = None
     audio_url: Optional[str] = None  # Local TTS audio URL for "speak back"
+
+
+def _synthesize_speak_back(text: str, language: str) -> Optional[str]:
+    """Synthesize and persist speak-back audio outside the request event loop."""
+    import hashlib
+    import os
+    from pathlib import Path
+
+    from ..api.tts_backend import synthesize_mms, synthesize_to_wav
+
+    voices_dir = Path(os.environ.get("ZOLAI_TTS_VOICES_DIR", "voice_models")).resolve()
+    tts_audio_dir = Path(os.environ.get("ZOLAI_TTS_AUDIO_DIR", "data/tts_audio")).resolve()
+    tts_audio_dir.mkdir(parents=True, exist_ok=True)
+
+    voice = "zolai-default"
+    safe_voice = voice.replace("/", "_").replace("\\", "_")
+    voice_path = voices_dir / f"{safe_voice}.onnx"
+
+    if voice_path.is_file():
+        wav_bytes = synthesize_to_wav(text=text, voice_path=voice_path, speed=1.0)
+    else:
+        mms_model = "facebook/mms-tts-ctd"
+        mms_language = {"ctd": "ctd", "en": "eng", "my": "mya"}.get(language, language)
+        wav_bytes = synthesize_mms(
+            text=text,
+            model_name=mms_model,
+            language=mms_language,
+            speed=1.0,
+        )
+
+    digest = hashlib.sha256(f"{voice}:{text}:1.0:{language}".encode()).hexdigest()[:16]
+    filename = f"stt-{safe_voice}-{digest}.wav"
+    filepath = tts_audio_dir / filename
+    if not filepath.exists():
+        filepath.write_bytes(wav_bytes)
+    return f"/api/v1/tts/audio/{filename}"
 
 
 # ── Routes ─────────────────────────────────────────────────────────────────
@@ -114,7 +151,7 @@ async def stt_transcribe(
     try:
         from zolai_stt import transcribe as stt_transcribe_fn  # type: ignore
 
-        text = stt_transcribe_fn(audio.file, language=language) or ""
+        text = await run_in_threadpool(stt_transcribe_fn, audio.file, language=language) or ""
     except ImportError:
         pass
     except Exception as exc:
@@ -131,45 +168,7 @@ async def stt_transcribe(
     audio_url: Optional[str] = None
     if text.strip():
         try:
-            import hashlib
-            import os
-            from pathlib import Path
-
-            from ..api.tts_backend import synthesize_mms, synthesize_to_wav
-
-            VOICES_DIR = Path(os.environ.get("ZOLAI_TTS_VOICES_DIR", "voice_models")).resolve()
-            TTS_AUDIO_DIR = Path(
-                os.environ.get("ZOLAI_TTS_AUDIO_DIR", "data/tts_audio")
-            ).resolve()
-            TTS_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-
-            voice = "zolai-default"
-            safe_voice = voice.replace("/", "_").replace("\\", "_")
-            voice_path = VOICES_DIR / f"{safe_voice}.onnx"
-
-            if voice_path.is_file():
-                wav_bytes = synthesize_to_wav(
-                    text=text, voice_path=voice_path, speed=1.0
-                )
-            else:
-                # Fall back to MMS-TTS
-
-                mms_model = "facebook/mms-tts-ctd"
-                _mms_lang = {"ctd": "ctd", "en": "eng", "my": "mya"}.get(
-                    language, language
-                )
-                wav_bytes = synthesize_mms(
-                    text=text, model_name=mms_model, language=_mms_lang, speed=1.0
-                )
-
-            digest = hashlib.sha256(
-                f"{voice}:{text}:1.0:{language}".encode("utf-8")
-            ).hexdigest()[:16]
-            filename = f"stt-{safe_voice}-{digest}.wav"
-            filepath = TTS_AUDIO_DIR / filename
-            if not filepath.exists():
-                filepath.write_bytes(wav_bytes)
-            audio_url = f"/api/v1/tts/audio/{filename}"
+            audio_url = await run_in_threadpool(_synthesize_speak_back, text, language)
         except Exception:
             logger.exception("Local TTS speak-back failed")
             # Don't fail the whole request if TTS fails — still return the text.
