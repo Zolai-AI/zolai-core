@@ -24,6 +24,7 @@ from .. import __version__
 from ..analyzer.corpus import CorpusAnalyzer
 from ..api import auth
 from ..api.admin_api_keys_router import router as admin_api_keys_router
+from ..api.admin_router import router as admin_router
 from ..api.admin_users_router import router as admin_users_router
 from ..api.agent_router import router as agent_router
 from ..api.ai_providers_router import router as ai_providers_router
@@ -33,16 +34,12 @@ from ..api.auth_middleware import ApiKeyMiddleware
 from ..api.auth_session_router import router as auth_session_router
 from ..api.bible_alias_router import router as bible_alias_router
 from ..api.contributions_router import router as contributions_router
-from ..api.admin_router import router as admin_router
-from ..api.dictionary_router import router as dictionary_router
-from ..api.search_router import router as search_router
-from ..api.sentences_router import router as sentences_router
-from ..api.gemini_router import router as gemini_router
 from ..api.desktop_router import router as desktop_router
+from ..api.dictionary_router import router as dictionary_router
 from ..api.errors import api_error, internal_http_error
 from ..api.foundation_router import router as foundation_router
+from ..api.gemini_router import router as gemini_router
 from ..api.ipa_router import router as ipa_router
-from ..api.stt_router import router as stt_router
 from ..api.jsonl_router import router as jsonl_router
 from ..api.learning_agents_router import admin_router as learning_agents_router
 from ..api.learning_tools_router import router as learning_tools_router
@@ -58,7 +55,10 @@ from ..api.rbac import auth_router as auth_info_router
 from ..api.record_review_router import router as record_review_router
 from ..api.records_router import router as records_router
 from ..api.role_requests_router import router as role_requests_router
+from ..api.search_router import router as search_router
 from ..api.security import SecurityHeadersMiddleware, cors_kwargs, get_cors_origins
+from ..api.sentences_router import router as sentences_router
+from ..api.stt_router import router as stt_router
 from ..api.studio_dev import StudioDevHtmlMiddleware, proxy_studio_http, proxy_studio_websocket, studio_dev_enabled
 from ..api.teaching_router import router as teaching_router
 from ..api.telegram_router import router as telegram_router

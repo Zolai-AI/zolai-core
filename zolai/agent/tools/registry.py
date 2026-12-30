@@ -46,12 +46,12 @@ from .learning import (
     LEARNING_TOOL_NAMES,
 )
 from .learning_runs import LEARNING_RUN_SPECS, LEARNING_RUN_TOOL_NAMES
-from .linguistic import LINGUISTIC_SPECS, LINGUISTIC_TOOL_NAMES
+from .linguistic import LINGUISTIC_SPECS
 from .render import render_many
 from .telegram import ALL_SPECS as TELEGRAM_SPECS
 from .telegram import TOOL_NAMES as TELEGRAM_TOOL_NAMES_LIST
 from .types import ToolSpec, ToolSpecError
-from .zolai_context import ZOLAI_CONTEXT_SPECS, ZOLAI_CONTEXT_TOOL_NAMES
+from .zolai_context import ZOLAI_CONTEXT_SPECS
 
 _OBJ = "object"
 

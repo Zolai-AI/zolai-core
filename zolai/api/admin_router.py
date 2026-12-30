@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..data.database import get_manager
@@ -266,7 +266,7 @@ def admin_pos_update(
     mgr = get_manager()
     try:
         with mgr.engine.begin() as conn:
-            from sqlalchemy import MetaData, Table, select, update
+            from sqlalchemy import MetaData, Table, insert, select, update
 
             metadata = MetaData()
             table = Table("pos_entries", metadata, autoload_with=mgr.engine)
@@ -327,7 +327,7 @@ def admin_dictionary_list(
     """Paginated dictionary list for admin — full view of all entries."""
     mgr = get_manager()
     with mgr.engine.connect() as conn:
-        from sqlalchemy import MetaData, Table, select, func
+        from sqlalchemy import MetaData, Table, func, select
 
         metadata = MetaData()
         table = Table("dictionary", metadata, autoload_with=mgr.engine)
@@ -369,7 +369,7 @@ def admin_dictionary_update(
     mgr = get_manager()
     try:
         with mgr.engine.begin() as conn:
-            from sqlalchemy import MetaData, Table, select, update
+            from sqlalchemy import MetaData, Table, insert, select, update
 
             metadata = MetaData()
             table = Table("dictionary", metadata, autoload_with=mgr.engine)
@@ -433,7 +433,7 @@ def admin_dictionary_delete(
     mgr = get_manager()
     try:
         with mgr.engine.begin() as conn:
-            from sqlalchemy import MetaData, Table, select, update
+            from sqlalchemy import MetaData, Table, insert, select, update
 
             metadata = MetaData()
             table = Table("dictionary", metadata, autoload_with=mgr.engine)
@@ -494,7 +494,7 @@ def admin_sentences_list(
     """
     mgr = get_manager()
     with mgr.engine.connect() as conn:
-        from sqlalchemy import MetaData, Table, select, func
+        from sqlalchemy import MetaData, Table, func, select
 
         metadata = MetaData()
         table = Table("canonical_sentences", metadata, autoload_with=mgr.engine)
@@ -527,7 +527,6 @@ def admin_sentences_list(
         })
 
     # Paginate after filtering
-    filtered_total = len(items)
     items = items[offset : offset + limit]
     return {
         "items": items,
@@ -554,7 +553,7 @@ def admin_sentence_verify(
     mgr = get_manager()
     try:
         with mgr.engine.begin() as conn:
-            from sqlalchemy import MetaData, Table, select, update
+            from sqlalchemy import MetaData, Table, insert, select, update
 
             metadata = MetaData()
             table = Table("canonical_sentences", metadata, autoload_with=mgr.engine)
@@ -585,7 +584,7 @@ def admin_sentence_verify(
                     row_id=check_id,
                     field="review_status",
                     old_value=None,
-                    new_value=str(update_data),
+                    new_value=str(grammar),
                     changed_at=stamp(),
                     reason="admin_sentence_verify",
                 )
@@ -617,7 +616,7 @@ def admin_meaning_selections(
     """List per-meaning correct-answer votes. Admin only."""
     mgr = get_manager()
     with mgr.engine.connect() as conn:
-        from sqlalchemy import MetaData, Table, select, func
+        from sqlalchemy import MetaData, Table, func, select
 
         metadata = MetaData()
         table = Table("meaning_selections", metadata, autoload_with=mgr.engine)
@@ -646,7 +645,7 @@ def admin_meaning_feedback(
     """List per-meaning free-text feedback. Admin only."""
     mgr = get_manager()
     with mgr.engine.connect() as conn:
-        from sqlalchemy import MetaData, Table, select, func
+        from sqlalchemy import MetaData, Table, func, select
 
         metadata = MetaData()
         table = Table("meaning_feedback", metadata, autoload_with=mgr.engine)
@@ -662,7 +661,11 @@ def admin_meaning_feedback(
     return {"items": items, "limit": limit, "offset": offset, "total": total, "has_more": (offset + limit) < total}
 
 
-@router.patch("/meaning-feedback/{feedback_id}", response_model=dict[str, Any], summary="Mark feedback addressed (admin)")
+@router.patch(
+    "/meaning-feedback/{feedback_id}",
+    response_model=dict[str, Any],
+    summary="Mark feedback addressed (admin)",
+)
 def admin_feedback_address(
     feedback_id: int,
     body: dict[str, Any],
@@ -672,7 +675,7 @@ def admin_feedback_address(
     mgr = get_manager()
     try:
         with mgr.engine.begin() as conn:
-            from sqlalchemy import MetaData, Table, select, update
+            from sqlalchemy import MetaData, Table, insert, select, update
 
             metadata = MetaData()
             table = Table("meaning_feedback", metadata, autoload_with=mgr.engine)
@@ -732,7 +735,7 @@ def admin_pairs_list(
     """List translation pairs. Admin only."""
     mgr = get_manager()
     with mgr.engine.connect() as conn:
-        from sqlalchemy import MetaData, Table, select, func
+        from sqlalchemy import MetaData, Table, func, select
 
         metadata = MetaData()
         table = Table("translations", metadata, autoload_with=mgr.engine)
@@ -861,7 +864,7 @@ def admin_table_read(
 
     mgr = get_manager()
     with mgr.engine.connect() as conn:
-        from sqlalchemy import MetaData, Table, select, func
+        from sqlalchemy import MetaData, Table, func, select
 
         metadata = MetaData()
         table = Table(table_name, metadata, autoload_with=mgr.engine)

@@ -14,7 +14,6 @@ Admin can later verify/reject via /api/v1/admin/sentences.
 from __future__ import annotations
 
 import json
-from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field

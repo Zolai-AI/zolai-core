@@ -133,7 +133,7 @@ def dictionary_search(
     total = 0
 
     with mgr.engine.connect() as conn:
-        from sqlalchemy import MetaData, Table, or_, select, func
+        from sqlalchemy import MetaData, Table, func, or_, select
 
         metadata = MetaData()
         table = Table("dictionary", metadata, autoload_with=mgr.engine)
@@ -203,7 +203,7 @@ def dictionary_list(
     """Public paginated dictionary list."""
     mgr = get_manager()
     with mgr.engine.connect() as conn:
-        from sqlalchemy import MetaData, Table, select, func
+        from sqlalchemy import MetaData, Table, func, select
 
         metadata = MetaData()
         table = Table("dictionary", metadata, autoload_with=mgr.engine)
@@ -316,7 +316,7 @@ def dictionary_update(
     mgr = get_manager()
     try:
         with mgr.engine.begin() as conn:
-            from sqlalchemy import MetaData, Table, select, update
+            from sqlalchemy import MetaData, Table, insert, select, update
 
             metadata = MetaData()
             table = Table("dictionary", metadata, autoload_with=mgr.engine)
@@ -389,7 +389,7 @@ def dictionary_delete(
     mgr = get_manager()
     try:
         with mgr.engine.begin() as conn:
-            from sqlalchemy import MetaData, Table, select, update
+            from sqlalchemy import MetaData, Table, insert, select, update
 
             metadata = MetaData()
             table = Table("dictionary", metadata, autoload_with=mgr.engine)

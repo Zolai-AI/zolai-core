@@ -89,7 +89,7 @@ def _search(q: str, dir: str, limit: int, offset: int) -> SearchResponse:
 
     try:
         with mgr.engine.connect() as conn:
-            from sqlalchemy import MetaData, Table, or_, select, func
+            from sqlalchemy import MetaData, Table, func, or_, select
 
             metadata = MetaData()
             table = Table("dictionary", metadata, autoload_with=mgr.engine)

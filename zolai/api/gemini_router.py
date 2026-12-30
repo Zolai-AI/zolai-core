@@ -13,12 +13,11 @@ Requires GEMINI_API_KEY env var — returns 503 when not configured.
 from __future__ import annotations
 
 import os
-from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from .errors import api_error, internal_http_error
+from .errors import api_error
 
 router = APIRouter(prefix="/api/v1/gemini", tags=["gemini"])
 

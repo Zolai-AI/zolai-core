@@ -1,4 +1,25 @@
 # Progress Tracker
+## 2026-12-30 (Core Ruff CI gate cleanup)
+
+- Cleared the 46 findings shared by the two authoritative CI commands:
+  23 import-order (`I001`) and 9 unused-import (`F401`) findings were handled
+  with Ruff's safe fixes; 9 undefined-name (`F821`), 4 line-length (`E501`),
+  and 1 unused-local (`F841`) finding were reviewed and fixed manually.
+- The undefined names were genuine runtime defects, not false positives:
+  missing SQLAlchemy `insert` imports were restored in dictionary/admin write
+  paths, `os` was imported for Gemini configuration, and the sentence-review
+  audit value now records the updated grammar mapping instead of the nonexistent
+  `update_data`. No Ruff exclusions, `noqa` directives, dependency, schema, or
+  database changes were introduced.
+- Evidence: `ruff check zolai/` and `ruff check zolai tests` both report
+  `All checks passed!`; Python 3.14 `compileall` plus imports of all touched
+  modules pass; `scripts/audit_db_layers.py` passes; focused agent-tool, API
+  smoke, blocking-endpoint-policy, error-envelope, and STT suites pass 145
+  tests. Mypy is installed by the eval-smoke CI job immediately before running
+  `mypy zolai/eval --ignore-missing-imports --follow-imports=silent`, but is not
+  available in the repository venv, so that exact command remains an external
+  CI verification requirement under the no-network/no-dependency-mutation gate.
+
 ## 2026-12-30 (STT verification lint-gate investigation)
 
 - The authoritative repository lint commands are `ruff check zolai/` in

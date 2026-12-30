@@ -38,6 +38,7 @@ key via rbac.role_for, never from a message field.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -600,8 +601,9 @@ LINGUISTIC_TOOL_NAMES: tuple[str, ...] = tuple(LINGUISTIC_SPECS)
 
 
 def _dictionary_search(inp: dict[str, Any]) -> Any:
+    from sqlalchemy import MetaData, Table, func, or_, select
+
     from ...data.database import get_manager
-    from sqlalchemy import MetaData, Table, or_, select, func
 
     q = _require_str(inp, "q")
     direction = str(inp.get("dir") or "both").strip()
@@ -664,8 +666,9 @@ def _dictionary_search(inp: dict[str, Any]) -> Any:
 
 
 def _dictionary_add(inp: dict[str, Any]) -> Any:
-    from ...data.database import get_manager
     from sqlalchemy import MetaData, Table, insert, select
+
+    from ...data.database import get_manager
 
     zolai = _require_str(inp, "zolai")
     english = _require_str(inp, "english")
@@ -746,8 +749,9 @@ def _dictionary_add(inp: dict[str, Any]) -> Any:
 
 
 def _dictionary_update(inp: dict[str, Any]) -> Any:
-    from ...data.database import get_manager
     from sqlalchemy import MetaData, Table, select, update
+
+    from ...data.database import get_manager
 
     entry_id = int(_require_str(inp, "id"))
     mgr = get_manager()
@@ -797,8 +801,9 @@ def _dictionary_update(inp: dict[str, Any]) -> Any:
 
 
 def _dictionary_delete(inp: dict[str, Any]) -> Any:
-    from ...data.database import get_manager
     from sqlalchemy import MetaData, Table, select, update
+
+    from ...data.database import get_manager
 
     entry_id = int(_require_str(inp, "id"))
     mgr = get_manager()
@@ -816,7 +821,10 @@ def _dictionary_delete(inp: dict[str, Any]) -> Any:
             conn.execute(
                 update(table)
                 .where(table.c.id == entry_id)
-                .values(review_status="deleted", updated_at=__import__("zolai.shared.clock", fromlist=["stamp"]).stamp())
+                .values(
+                    review_status="deleted",
+                    updated_at=__import__("zolai.shared.clock", fromlist=["stamp"]).stamp(),
+                )
             )
 
             audit_table = Table("data_audit_log", metadata, autoload_with=mgr.engine)
@@ -904,8 +912,9 @@ def _sentences_check(inp: dict[str, Any]) -> Any:
         except Exception:
             pass
 
-    from ...data.database import get_manager
     from sqlalchemy import MetaData, Table, insert
+
+    from ...data.database import get_manager
 
     mgr = get_manager()
     try:
@@ -968,8 +977,9 @@ def _sentences_verify(inp: dict[str, Any]) -> Any:
         )
     reviewer_notes = inp.get("reviewer_notes") or None
 
-    from ...data.database import get_manager
     from sqlalchemy import MetaData, Table, select, update
+
+    from ...data.database import get_manager
 
     mgr = get_manager()
     try:
@@ -1093,9 +1103,10 @@ def _tts_synthesize(inp: dict[str, Any]) -> Any:
     speed = float(inp.get("speed") or 1.0)
 
     try:
-        from ...api.tts_backend import discover_voices, discover_mvoices, synthesize_to_wav, synthesize_mms
         import hashlib
         from pathlib import Path
+
+        from ...api.tts_backend import synthesize_mms, synthesize_to_wav
 
         VOICES_DIR = Path(__import__("os").environ.get("ZOLAI_TTS_VOICES_DIR", "voice_models")).resolve()
         TTS_AUDIO_DIR = Path(__import__("os").environ.get("ZOLAI_TTS_AUDIO_DIR", "data/tts_audio")).resolve()
@@ -1200,8 +1211,9 @@ def _ipa_round_trip(inp: dict[str, Any]) -> Any:
 
 def _pos_list(inp: dict[str, Any]) -> Any:
     active_only = _opt_bool(inp, "active_only", True)
-    from ...data.database import get_manager
     from sqlalchemy import MetaData, Table, select
+
+    from ...data.database import get_manager
 
     mgr = get_manager()
     try:
@@ -1237,8 +1249,9 @@ def _ipa_word_set(inp: dict[str, Any]) -> Any:
     word = _require_str(inp, "word")
     ipa_val = _require_str(inp, "ipa")
 
+    from sqlalchemy import MetaData, Table, update
+
     from ...data.database import get_manager
-    from sqlalchemy import MetaData, Table, select, update
 
     mgr = get_manager()
     try:
@@ -1293,8 +1306,9 @@ def _pos_create(inp: dict[str, Any]) -> Any:
     tag = _require_str(inp, "tag")
     label = _require_str(inp, "label")
 
-    from ...data.database import get_manager
     from sqlalchemy import MetaData, Table, insert, select
+
+    from ...data.database import get_manager
 
     mgr = get_manager()
     try:
@@ -1356,8 +1370,9 @@ def _pos_update(inp: dict[str, Any]) -> Any:
     tag = _require_str(inp, "tag")
     label = _require_str(inp, "label")
 
-    from ...data.database import get_manager
     from sqlalchemy import MetaData, Table, select, update
+
+    from ...data.database import get_manager
 
     mgr = get_manager()
     try:
@@ -1411,7 +1426,7 @@ from sqlalchemy import insert  # noqa: E402
 
 def _stt_languages(inp: dict[str, Any]) -> Any:
     """List supported STT languages."""
-    from ...api.stt_router import SUPPORTED_LANGUAGES, STT_SERVICE_AVAILABLE
+    from ...api.stt_router import STT_SERVICE_AVAILABLE, SUPPORTED_LANGUAGES
     return {
         "languages": SUPPORTED_LANGUAGES,
         "total": len(SUPPORTED_LANGUAGES),

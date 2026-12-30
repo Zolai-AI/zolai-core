@@ -130,7 +130,10 @@ class CrawlerConfig:
     max_depth: int = int(os.environ.get("ZOLAI_CRAWLER_MAX_DEPTH", "2"))
     delay_seconds: float = float(os.environ.get("ZOLAI_CRAWLER_DELAY", "2.0"))
     max_concurrent: int = int(os.environ.get("ZOLAI_CRAWLER_CONCURRENT", "5"))
-    user_agent: str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    user_agent: str = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    )
     target_mb: int = int(os.environ.get("ZOLAI_CRAWLER_TARGET_MB", "500"))
 
 
