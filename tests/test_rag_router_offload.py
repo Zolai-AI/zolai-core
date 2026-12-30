@@ -21,16 +21,12 @@ caught before it can freeze anything.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from zolai.api import auth
-from zolai.api.auth_middleware import reset_rate_limiter
-from zolai.api.server import create_app
-from zolai.data.database import DatabaseManager
-from zolai.data.migrations import create_api_keys_table
+from zolai.api.rag_router import router as rag_router
 from zolai.rag.retrieve import UnifiedRetriever
 
 #: ``(method, path, json body, retriever method the route is expected to call)``.
@@ -52,37 +48,25 @@ PROBES: list[tuple[str, str, dict | None, str]] = [
 ]
 
 
-@pytest.fixture(autouse=True)
-def _clean_state() -> Iterator[None]:
-    auth.invalidate_key_cache()
-    auth.reset_failure_log()
-    reset_rate_limiter()
-    yield
-    auth.invalidate_key_cache()
-    auth.reset_failure_log()
-    reset_rate_limiter()
-
-
 @pytest.fixture()
 def client() -> TestClient:
-    """The probe raises inside the handler, so a 500 must come back as a
-    response instead of re-raising into the test."""
-    return TestClient(create_app(), raise_server_exceptions=False)
+    """Mount only the router whose handler behavior this suite verifies.
 
-
-@pytest.fixture()
-def auth_db(tmp_path, monkeypatch) -> Iterator[DatabaseManager]:
-    mgr = DatabaseManager(f"sqlite:///{tmp_path / 'rag_offload_auth.db'}")
-    mgr.init_db()
-    create_api_keys_table(mgr)
-    monkeypatch.setattr(auth, "_get_manager", lambda: mgr)
-    yield mgr
-    mgr.dispose()
+    The full application also exposes an older dictionary-search POST at
+    ``/api/v1/search``. FastAPI dispatches the first matching route, so using
+    the full app would validate that route's ``q`` body before the RAG search
+    handler could run. A router-only app preserves FastAPI request validation,
+    dependency execution, dispatch, and exception handling while ensuring each
+    probe reaches the intended RAG handler.
+    """
+    application = FastAPI()
+    application.include_router(rag_router)
+    return TestClient(application, raise_server_exceptions=False)
 
 
 @pytest.mark.parametrize("method,path,body,attr", PROBES, ids=[p[3] + " " + p[1] for p in PROBES])
 def test_retriever_work_runs_off_the_event_loop(
-    client: TestClient, auth_db, monkeypatch: pytest.MonkeyPatch, method: str, path: str, body: dict | None, attr: str
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, method: str, path: str, body: dict | None, attr: str
 ) -> None:
     """The call must start on a worker thread: ``asyncio.get_running_loop()``
     raises there and succeeds on the loop thread."""

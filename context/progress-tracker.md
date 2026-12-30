@@ -1,4 +1,17 @@
 # Progress Tracker
+## 2026-12-30 (RAG offload test route isolation)
+
+- Isolated the RAG offload regression suite to a minimal FastAPI application
+  mounting `rag_router`. This preserves FastAPI routing, request validation,
+  dependencies, exception handling, and the worker-thread assertion while
+  preventing the older dictionary-search `POST /api/v1/search` route from
+  intercepting the RAG search probe because it is registered first in the full
+  application.
+- No public endpoint path, request schema, route registration order, runtime
+  behavior, database, dependency, or production configuration changed. The
+  pre-existing duplicate `POST /api/v1/search` contracts remain an API design
+  issue outside this handler-offload regression's scope.
+
 ## 2026-12-30 (Verifier-blocker API route safety expansion)
 
 - Expanded the H-015 verification scope only to the adjacent IPA, RAG, and STT
