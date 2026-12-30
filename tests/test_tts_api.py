@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import inspect as pyinspect
 import io
 import multiprocessing
 import sys
@@ -28,7 +29,8 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
@@ -102,6 +104,45 @@ def _run_independent_cache_writer(
 
 
 class TestSynthesisCache:
+    def test_backend_failure_returns_safe_error_envelope(
+        self, tmp_path, monkeypatch, caplog
+    ) -> None:
+        raw_error = "model exploded at /srv/private/mms-weights"
+        monkeypatch.setattr(synthesis_api, "TTS_AUDIO_DIR", tmp_path)
+
+        def fail(**_kwargs) -> bytes:
+            raise RuntimeError(raw_error)
+
+        monkeypatch.setattr(synthesis_api, "synthesize_mms", fail)
+        app = FastAPI()
+        app.include_router(synthesis_api.router, prefix="/api/v1")
+        response = TestClient(app, raise_server_exceptions=False).post(
+            "/api/v1/tts/synthesize",
+            json={"text": "Pasian", "language": "ctd"},
+        )
+
+        assert response.status_code == 500
+        assert response.json() == {
+            "detail": {
+                "error": "synthesis_failed",
+                "message": "Speech synthesis failed. Retry in a few seconds.",
+            }
+        }
+        assert raw_error not in response.text
+        assert raw_error in caplog.text
+        assert "Traceback" in caplog.text
+
+    def test_only_synthesis_is_an_async_tts_endpoint(self) -> None:
+        routes = {
+            route.endpoint.__name__: route.endpoint
+            for route in synthesis_api.router.routes
+            if isinstance(route, APIRoute)
+        }
+
+        assert pyinspect.iscoroutinefunction(routes.pop("synthesize"))
+        assert routes
+        assert all(not pyinspect.iscoroutinefunction(endpoint) for endpoint in routes.values())
+
     def test_cache_hit_skips_inference(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr(synthesis_api, "TTS_AUDIO_DIR", tmp_path)
         calls = 0

@@ -31,6 +31,8 @@ from zolai.api.tts_backend import (
     synthesize_to_wav,
 )
 
+from .errors import internal_http_error
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/tts", tags=["tts"])
@@ -167,7 +169,7 @@ class VoicesListResponse(BaseModel):
 
 
 @router.get("/health")
-async def tts_health():
+def tts_health():
     try:
         voice_count = len(discover_voices(VOICES_DIR)) + len(discover_mvoices())
     except Exception:
@@ -202,8 +204,15 @@ async def synthesize(request: SynthesisRequest):
     try:
         duration = await run_in_threadpool(_synthesize_cached, request, filepath, voice_path)
     except Exception as exc:
-        logger.exception("TTS synthesis failed for voice=%s", request.voice)
-        raise HTTPException(status_code=500, detail=f"Synthesis failed: {exc}") from exc
+        raise internal_http_error(
+            exc,
+            logger=logger,
+            status_code=500,
+            operation="tts.synthesize",
+            code="synthesis_failed",
+            message="Speech synthesis failed. Retry in a few seconds.",
+            voice=request.voice,
+        ) from exc
 
     audio_url = f"/api/v1/tts/audio/{filename}"
 
@@ -217,7 +226,7 @@ async def synthesize(request: SynthesisRequest):
 
 
 @router.get("/audio/{filename}")
-async def get_audio(filename: str):
+def get_audio(filename: str):
     safe_name = os.path.basename(filename)
     filepath = TTS_AUDIO_DIR / safe_name
     if not filepath.exists():
@@ -231,13 +240,13 @@ async def get_audio(filename: str):
 
 
 @router.get("/voices/local", response_model=VoicesListResponse)
-async def list_local_voices():
+def list_local_voices():
     voices = discover_voices(VOICES_DIR) + discover_mvoices()
     return VoicesListResponse(voices=[VoiceInfo(**v) for v in voices], total=len(voices))
 
 
 @router.get("/voices/local/{voice_id}", response_model=VoiceInfo)
-async def get_local_voice(voice_id: str):
+def get_local_voice(voice_id: str):
     voices = discover_voices(VOICES_DIR) + discover_mvoices()
     for v in voices:
         if v.id == voice_id:
@@ -261,7 +270,7 @@ def _voice_to_explorer(v: dict, provider: str) -> dict:
 
 
 @router.get("/voices")
-async def list_voices_explorer():
+def list_voices_explorer():
     """Alias for /voices/local — matches the explorer's expected path.
 
     Returns voices in the schema the explorer frontend expects:
@@ -275,7 +284,7 @@ async def list_voices_explorer():
 
 
 @router.get("/voices/{voice_key}")
-async def get_voice_explorer(voice_key: str):
+def get_voice_explorer(voice_key: str):
     """Alias for /voices/local/{voice_id} — matches the explorer's expected path."""
     piper = discover_voices(VOICES_DIR)
     mms = discover_mvoices()
@@ -289,7 +298,7 @@ async def get_voice_explorer(voice_key: str):
 
 
 @router.get("/generations")
-async def list_tts_generations_api_v1():
+def list_tts_generations_api_v1():
     """Empty generations list — no generations table exists yet.
 
     Matches the explorer's expected schema: { count, generations: [] }.

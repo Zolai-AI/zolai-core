@@ -1,4 +1,23 @@
 # Progress Tracker
+## 2026-12-30 (H-015 TTS exception and route-policy safety)
+
+- Replaced the synthesis route's interpolated backend exception response with
+  the shared `internal_http_error` envelope. Clients now receive the stable
+  `synthesis_failed` code and retry message while server logs retain the raw
+  exception and traceback.
+- Converted the seven TTS handlers without asynchronous work to plain `def`, so
+  FastAPI dispatches their voice discovery and filesystem work through its
+  threadpool. Synthesis remains async because it explicitly awaits
+  `run_in_threadpool` for model inference and cache writes.
+- Added focused API regressions for the leak-free 500 response and TTS route
+  coroutine policy. Evidence: all 26 TTS API tests pass; the targeted
+  `tts_router.py` no-blocking policy and raw-error scan pass; Ruff, compileall,
+  and the DB-layer audit pass. The repository-wide policy scans retain their
+  unrelated baseline failures in STT, IPA, and RAG, with no TTS violation.
+  Real MMS inference remains deferred because torch, transformers, and MMS
+  weights are unavailable locally and must not be downloaded. Distributed
+  locking and model/cache behavior remain unchanged.
+
 ## 2026-12-30 (H-015 multi-worker TTS cache-write safety)
 
 - Replaced thread-ID-derived temporary WAV names with exclusively created,
