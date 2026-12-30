@@ -133,7 +133,7 @@ class TestSynthesisCache:
             assert wav.getframerate() == 16_000
 
 
-def test_mms_configured_model_is_reused(monkeypatch) -> None:
+def test_mms_configured_model_is_reused(monkeypatch, request) -> None:
     # The base test environment deliberately omits the optional ML extra. Stub
     # imports so this unit test exercises process-level cache ownership without
     # downloading a model or requiring torch.
@@ -150,8 +150,16 @@ def test_mms_configured_model_is_reused(monkeypatch) -> None:
     monkeypatch.setitem(sys.modules, "transformers.models", models)
     monkeypatch.setitem(sys.modules, "transformers.models.vits", vits)
     monkeypatch.setitem(sys.modules, "transformers.models.vits.modeling_vits", modeling)
-    sys.modules.pop("zolai.api.tts_backend.mms_tts", None)
-    module = importlib.import_module("zolai.api.tts_backend.mms_tts")
+    module_name = "zolai.api.tts_backend.mms_tts"
+    previous_module = sys.modules.pop(module_name, None)
+
+    def restore_module() -> None:
+        sys.modules.pop(module_name, None)
+        if previous_module is not None:
+            sys.modules[module_name] = previous_module
+
+    request.addfinalizer(restore_module)
+    module = importlib.import_module(module_name)
     module._VOICE_CACHE.clear()
     created = 0
 
