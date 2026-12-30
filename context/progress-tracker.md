@@ -1,4 +1,21 @@
 # Progress Tracker
+## 2026-12-31 (Canonical DB test-process isolation)
+
+- Pytest now clones the configured seed store into a session-owned temporary
+  database before application modules are collected. In-process and child
+  process DB resolution is pinned to that clone; per-test scratch fixtures
+  remain unchanged.
+- A pre-open connection fence covers both the workspace canonical store and the
+  checkout-configured store. Canonical reads require SQLite
+  `mode=ro&immutable=1`, and a Python audit hook also catches driver aliases
+  captured before the normal `sqlite3.connect` patch.
+- Read-only comparison proved the hash changes observed during test runs were
+  logical inserts, not a test WAL checkpoint: an independent recurring writer
+  appends five generated rows to `foundation_staging_sentences` at irregular
+  intervals. Rows were committed at 00:37:04, 00:46:30, 01:01:57, and 01:16:18
+  while test isolation routed pytest to `/tmp/opencode`; identifying or stopping
+  that external writer remains an operations task.
+
 ## 2026-12-31 (Core full-suite isolation repair)
 
 - Repaired all 43 residual full-suite failures after H-017 without changing the

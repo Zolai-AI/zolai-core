@@ -17,26 +17,26 @@ Three process-global facts made this suite unsafe to run:
   (``test_discovery_pipeline``) committed 120 hypothesis rows into it while the
   rest of the suite was reading it.
 
-The first two are unwound around every test. The third is fenced: reading the
-corpus is allowed, modifying it from inside the test process is a failure. Set
-``ZOLAI_ALLOW_CANONICAL_WRITES=1`` to lift the fence deliberately.
-
-The fence watches *statements issued by this process* rather than the file,
-because the corpus is a live database: ``zolai rag build``, the dev server, or
-an agent session may be writing it while the suite runs, and any file- or
-header-level signal (size, mtime, ``PRAGMA data_version``) attributes their
-writes to whichever test happens to be in flight.
+The first two are unwound around every test. The third is fenced before SQLite
+opens the file: canonical connections must use a ``file:`` URI with
+``mode=ro``. This matters even for tests that only issue SELECTs. A normal
+read/write open runs the SQLAlchemy connect listener's ``journal_mode=WAL``
+PRAGMA and may checkpoint an existing WAL into the database before a statement
+trace can report anything.
 """
 
 from __future__ import annotations
 
 import os
-import re
+import shutil
 import sqlite3
-import traceback
+import sqlite3.dbapi2
+import sys
+import tempfile
 from collections.abc import Iterator
 from dataclasses import fields
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -53,23 +53,24 @@ def anyio_backend() -> str:
 #: Every ``Paths`` dataclass field — the properties derive from these.
 _PATH_FIELDS = tuple(f.name for f in fields(type(config.paths)))
 
-#: The corpus database, captured before any test had a chance to move it.
-CANONICAL_DB = Path(config.paths.db).resolve()
+#: Both stores a developer checkout may resolve before test isolation starts.
+WORKSPACE_CANONICAL_DB = Path(__file__).resolve().parents[2] / "data" / "zolai.db"
+CONFIGURED_DB = Path(config.paths.db).resolve()
+PROTECTED_DBS = frozenset({WORKSPACE_CANONICAL_DB.resolve(), CONFIGURED_DB})
 
-_FENCE_LIFTED = os.environ.get("ZOLAI_ALLOW_CANONICAL_WRITES") == "1"
-
-#: Statement prefixes that change database content. ``PRAGMA`` is deliberately
-#: absent: opening a WAL database issues pragmas that rewrite the header
-#: without touching a row, which is not what this fence is for.
-_WRITE_STATEMENT = re.compile(
-    r"^\s*(?:BEGIN\s+(?:IMMEDIATE|EXCLUSIVE)|INSERT|REPLACE|UPDATE|DELETE|"
-    r"CREATE|DROP|ALTER|VACUUM|REINDEX)",
-    re.IGNORECASE,
-)
-
-#: Writes this process issued against the corpus during the current test.
-_CANONICAL_WRITES: list[tuple[str, str]] = []
-
+# Test modules import the application during collection, before a fixture can
+# redirect its process-global manager. Seed one session database first so even
+# import-time engines and lifespan migrations cannot reach either real store.
+_TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="zolai-core-pytest-", dir="/tmp/opencode"))
+SESSION_DB = _TEST_DB_DIR / "zolai.db"
+_SEED_DB = CONFIGURED_DB if CONFIGURED_DB.exists() else WORKSPACE_CANONICAL_DB
+if _SEED_DB.exists():
+    shutil.copyfile(_SEED_DB, SESSION_DB)
+config.paths.db = SESSION_DB
+# Child Python processes cannot inherit the in-memory ``config.paths`` change.
+# Pin both supported selectors so subprocess tests resolve the same session DB.
+os.environ["ZOLAI_DB_PATH"] = str(SESSION_DB)
+os.environ["ZOLAI_DATA_ROOT"] = str(_TEST_DB_DIR)
 
 def _is_canonical(target: object) -> bool:
     """Does this sqlite3 target name resolve to the corpus file?"""
@@ -79,61 +80,59 @@ def _is_canonical(target: object) -> bool:
     if not name or name == ":memory:":
         return False
     try:
-        return Path(name).resolve() == CANONICAL_DB
+        return Path(name).resolve() in PROTECTED_DBS
     except OSError:
         return False
 
 
-def _note_write(statement: object) -> None:
-    """Record a corpus write.
-
-    Recording is the only thing a trace callback *can* do: measured 2026-10-28,
-    an exception raised here is swallowed by sqlite3 and the statement completes,
-    so "fail fast" from this hook is a placebo. Genuine prevention would need
-    ``set_authorizer`` (which does deny, and raises ``not authorized``), at the
-    cost of getting every read action right too — SQLITE_READ fires on SELECTs.
-    The teardown report in ``no_canonical_db_writes`` is the current enforcement,
-    and the ``scratch_db`` fixture is what keeps writes out of the corpus in the
-    first place.
-    """
-    sql = str(statement)
-    if _WRITE_STATEMENT.match(sql):
-        stack = "".join(traceback.format_stack(limit=16)[:-4])
-        _CANONICAL_WRITES.append((sql[:160], stack))
-
-
-def _watch(conn: sqlite3.Connection) -> sqlite3.Connection:
-    """Trace every statement issued on a connection to the corpus.
-
-    ``set_trace_callback`` sees statements from cursors as well as from the
-    connection, which is how SQLAlchemy executes — subclassing
-    ``sqlite3.Connection`` and overriding ``execute`` catches nothing that goes
-    through a cursor.
-    """
-    try:
-        conn.set_trace_callback(_note_write)
-    except (AttributeError, sqlite3.Error):  # pragma: no cover — non-sqlite3 factory
-        pass
-    return conn
+def _is_read_only_uri(target: object, *, uri: bool) -> bool:
+    """Return whether ``target`` explicitly asks SQLite for read-only access."""
+    name = str(target)
+    if not uri or not name.startswith("file:"):
+        return False
+    query = parse_qs(urlsplit(name).query)
+    return query.get("mode") == ["ro"] and query.get("immutable") == ["1"]
 
 
 _CONNECT = sqlite3.connect
 
 
 def _fenced_connect(database, *args, **kwargs):  # noqa: ANN001, ANN002
-    conn = _CONNECT(database, *args, **kwargs)
-    return _watch(conn) if _is_canonical(database) else conn
+    if _is_canonical(database) and not _is_read_only_uri(
+        database, uri=bool(kwargs.get("uri", False))
+    ):
+        raise RuntimeError(
+            f"pytest refused a writable connection to protected DB {database}; "
+            "point the test at tmp_path, or use a file: URI with "
+            "mode=ro&immutable=1 for a strictly read-only assertion"
+        )
+    return _CONNECT(database, *args, **kwargs)
 
 
-if not _FENCE_LIFTED:
-    # ``sqlite3.connect`` and ``sqlite3.dbapi2.connect`` are the same builtin but
-    # live on two module objects, and SQLAlchemy holds the *dbapi2* one. Patching
-    # only ``sqlite3.connect`` leaves every engine built through DatabaseManager
-    # invisible to the fence.
-    import sqlite3.dbapi2
+def _sqlite_audit_fence(event: str, args: tuple[object, ...]) -> None:
+    """Catch driver aliases captured before ``sqlite3.connect`` was patched."""
+    if event != "sqlite3.connect" or not args or not _is_canonical(args[0]):
+        return
+    if not _is_read_only_uri(args[0], uri=True):
+        raise RuntimeError(
+            f"pytest audit hook refused SQLite open of protected DB {args[0]}; "
+            "use the isolated session DB or mode=ro&immutable=1"
+        )
 
-    sqlite3.connect = _fenced_connect  # type: ignore[method-assign]
-    sqlite3.dbapi2.connect = _fenced_connect  # type: ignore[method-assign]
+
+# ``sqlite3.connect`` and ``sqlite3.dbapi2.connect`` are the same builtin but
+# live on two module objects, and SQLAlchemy holds the *dbapi2* one. Patching
+# only ``sqlite3.connect`` leaves every engine built through DatabaseManager
+# invisible to the fence.
+sqlite3.connect = _fenced_connect  # type: ignore[method-assign]
+sqlite3.dbapi2.connect = _fenced_connect  # type: ignore[method-assign]
+sys.addaudithook(_sqlite_audit_fence)
+
+
+def pytest_sessionfinish() -> None:
+    """Remove only the suite-owned session copy after pools have been reset."""
+    database_mod.reset_manager()
+    shutil.rmtree(_TEST_DB_DIR)
 
 
 @pytest.fixture(autouse=True)
@@ -167,23 +166,3 @@ def scratch_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(config.paths, "db", db)
     database_mod.reset_manager()
     return db
-
-
-@pytest.fixture(autouse=True)
-def no_canonical_db_writes() -> Iterator[None]:
-    """Fail any test that writes a row into the corpus database."""
-    if _FENCE_LIFTED or not CANONICAL_DB.exists():
-        yield
-        return
-
-    _CANONICAL_WRITES.clear()
-    yield
-    if _CANONICAL_WRITES:
-        statement, stack = _CANONICAL_WRITES[0]
-        pytest.fail(
-            f"test issued {len(_CANONICAL_WRITES)} write(s) against the canonical "
-            f"corpus {CANONICAL_DB}; first: {statement!r}\n{stack}\n"
-            "Point the test at a throwaway DB — patch `config.paths.db` or build "
-            "`DatabaseManager` on a tmp_path file — or run with "
-            "ZOLAI_ALLOW_CANONICAL_WRITES=1 if the write is real."
-        )

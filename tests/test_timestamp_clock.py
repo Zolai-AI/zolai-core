@@ -418,7 +418,9 @@ class TestFreshSchemaDefaultsAreCanonical:
     def test_live_schema_has_no_space_format_defaults(self):
         if not CANONICAL_DB.exists():
             pytest.skip(f"no canonical database at {CANONICAL_DB}")
-        conn = sqlite3.connect(f"file:{CANONICAL_DB}?mode=ro", uri=True)
+        conn = sqlite3.connect(
+            f"file:{CANONICAL_DB}?mode=ro&immutable=1", uri=True
+        )
         try:
             tables = [
                 row[0]
