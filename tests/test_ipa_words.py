@@ -254,3 +254,19 @@ def test_ipa_from_zolai_endpoint(tmp_path):
     assert data["word"] == "ipa_test_pasian"
     assert "ipa" in data
     assert len(data["ipa"]) > 0
+
+    # Generation is a review-only preview. It must not overwrite the reviewed
+    # transcription or insert a new dictionary row.
+    from sqlalchemy import text
+
+    with mgr.engine.connect() as conn:
+        stored = conn.execute(
+            text("SELECT ipa FROM dictionary WHERE zolai = 'ipa_test_pasian'")
+        ).scalar_one()
+        count = conn.execute(
+            text("SELECT count(*) FROM dictionary WHERE zolai = 'ipa_test_pasian'")
+        ).scalar_one()
+    assert stored == "pa˧˩.si˦.an˧˩"
+    assert count == 1
+
+    mgr.dispose()

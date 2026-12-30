@@ -9,13 +9,18 @@ Provides /api/v1/tts/* endpoints for real speech synthesis via:
 from __future__ import annotations
 
 import hashlib
+import io
 import logging
 import os
+import threading
+import wave
+import weakref
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from zolai.api.tts_backend import (
@@ -43,6 +48,83 @@ MMS_MODEL_BY_LANGUAGE: dict[str, str] = {
     "en": "facebook/mms-tts-eng",
     "my": "facebook/mms-tts-mya",
 }
+
+_CACHE_LOCKS: weakref.WeakValueDictionary[str, threading.Lock] = weakref.WeakValueDictionary()
+_CACHE_LOCKS_GUARD = threading.Lock()
+
+
+def _cache_lock(key: str) -> threading.Lock:
+    """Return a process-local lock without retaining one per historical clip."""
+    with _CACHE_LOCKS_GUARD:
+        lock = _CACHE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _CACHE_LOCKS[key] = lock
+        return lock
+
+
+def _wav_duration(path: Path) -> float | None:
+    """Return duration only when ``path`` is a readable, non-empty WAV."""
+    try:
+        with wave.open(str(path), "rb") as wav:
+            frames = wav.getnframes()
+            rate = wav.getframerate()
+            if frames <= 0 or rate <= 0:
+                return None
+            return frames / rate
+    except (OSError, EOFError, wave.Error):
+        return None
+
+
+def _valid_wav_bytes(data: bytes) -> bool:
+    try:
+        with wave.open(io.BytesIO(data), "rb") as wav:
+            return wav.getnframes() > 0 and wav.getframerate() > 0
+    except (EOFError, wave.Error):
+        return False
+
+
+def _synthesize_cached(request: SynthesisRequest, filepath: Path, voice_path: Path) -> float:
+    """Synthesize one cache key atomically; concurrent callers share the result."""
+    lock = _cache_lock(filepath.name)
+    with lock:
+        duration = _wav_duration(filepath)
+        if duration is not None:
+            return duration
+
+        if voice_path.is_file():
+            wav_bytes = synthesize_to_wav(
+                text=request.text, voice_path=voice_path, speed=request.speed
+            )
+        else:
+            mms_model = (
+                request.voice
+                if "mms-tts-" in request.voice
+                else MMS_MODEL_BY_LANGUAGE[request.language]
+            )
+            mms_language = {"ctd": "ctd", "en": "eng", "my": "mya"}[request.language]
+            wav_bytes = synthesize_mms(
+                text=request.text,
+                model_name=mms_model,
+                language=mms_language,
+                speed=request.speed,
+            )
+
+        if not _valid_wav_bytes(wav_bytes):
+            raise ValueError("synthesis returned an invalid WAV")
+
+        temporary = filepath.with_name(f".{filepath.name}.{threading.get_ident()}.tmp")
+        try:
+            temporary.write_bytes(wav_bytes)
+            os.replace(temporary, filepath)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+        duration = _wav_duration(filepath)
+        if duration is None:
+            filepath.unlink(missing_ok=True)
+            raise ValueError("cached synthesis is not a playable WAV")
+        return duration
 
 
 class SynthesisRequest(BaseModel):
@@ -98,67 +180,23 @@ async def synthesize(request: SynthesisRequest):
     if request.format not in ["wav"]:
         raise HTTPException(status_code=400, detail="Only WAV format is supported")
 
-    # Sanitize voice name for filesystem
+    # Compute the content address before inference so repeat requests return
+    # immediately without loading a model.
     safe_voice = request.voice.replace("/", "_").replace("\\", "_")
     voice_path = VOICES_DIR / f"{safe_voice}.onnx"
-
-    # Try Piper ONNX first
-    if voice_path.is_file():
-        try:
-            wav_bytes = synthesize_to_wav(text=request.text, voice_path=voice_path, speed=request.speed)
-        except Exception as exc:
-            logger.exception("TTS synthesis failed for voice=%s", request.voice)
-            raise HTTPException(status_code=500, detail=f"Synthesis failed: {exc}")
-    else:
-        # Fall back to MMS-TTS. Accept a full HuggingFace model id
-        # ("facebook/mms-tts-*"), or a friendly voice name such as the
-        # studio/word-speaker default "zolai-default", which resolves to the
-        # MMS model for the requested language so synthesis always works.
-        if "mms-tts-" in request.voice:
-            mms_model = request.voice
-        else:
-            mms_model = MMS_MODEL_BY_LANGUAGE.get(
-                request.language, f"facebook/mms-tts-{request.language}"
-            )
-        # MMS-TTS processor expects ISO 639-3 codes (ctd, eng, mya), not API codes (ctd, en, my).
-        _mms_lang = {"ctd": "ctd", "en": "eng", "my": "mya"}.get(request.language, request.language)
-        try:
-            wav_bytes = synthesize_mms(
-                text=request.text,
-                model_name=mms_model,
-                language=_mms_lang,
-                speed=request.speed,
-            )
-        except Exception as exc:
-            logger.exception("TTS synthesis failed for model=%s", mms_model)
-            raise HTTPException(
-                status_code=500,
-                detail=(
-                    f"Synthesis failed: {exc}. Voice '{request.voice}' "
-                    f"(model '{mms_model}') could not be synthesized."
-                ),
-            )
-
-    # Content-addressed filename
     digest = hashlib.sha256(
         f"{request.voice}:{request.text}:{request.speed}:{request.language}".encode("utf-8")
     ).hexdigest()[:16]
     filename = f"tts-{safe_voice}-{digest}.wav"
     filepath = TTS_AUDIO_DIR / filename
 
-    if not filepath.exists():
-        filepath.write_bytes(wav_bytes)
+    try:
+        duration = await run_in_threadpool(_synthesize_cached, request, filepath, voice_path)
+    except Exception as exc:
+        logger.exception("TTS synthesis failed for voice=%s", request.voice)
+        raise HTTPException(status_code=500, detail=f"Synthesis failed: {exc}") from exc
 
     audio_url = f"/api/v1/tts/audio/{filename}"
-
-    try:
-        import wave as _wave
-        with _wave.open(str(filepath), "rb") as _w:
-            n_frames = _w.getnframes()
-            rate = _w.getframerate()
-            duration = n_frames / rate if rate else None
-    except Exception:
-        duration = None
 
     return SynthesisResponse(
         success=True,

@@ -11,12 +11,22 @@ facebook/mms-tts-mya (Myanmar/Burmese), plus 1100+ other MMS TTS models.
 from __future__ import annotations
 
 import io
+import threading
 import wave
 
 import numpy as np
 import torch
 from transformers import AutoProcessor
 from transformers.models.vits.modeling_vits import VitsModel
+
+
+CONFIGURED_MMS_MODELS = frozenset(
+    {
+        "facebook/mms-tts-ctd",
+        "facebook/mms-tts-eng",
+        "facebook/mms-tts-mya",
+    }
+)
 
 
 class MMSVoice:
@@ -28,15 +38,20 @@ class MMSVoice:
         self.model = None
         self.sample_rate = 16000  # MMS-TTS default sample rate
         self._loaded = False
+        self._load_lock = threading.Lock()
+        self._synthesis_lock = threading.Lock()
 
     def _load(self):
         """Lazy-load the MMS model and processor."""
         if self._loaded:
             return
-        self.processor = AutoProcessor.from_pretrained(self.model_name)
-        self.model = VitsModel.from_pretrained(self.model_name)
-        self.model.eval()
-        self._loaded = True
+        with self._load_lock:
+            if self._loaded:
+                return
+            self.processor = AutoProcessor.from_pretrained(self.model_name)
+            self.model = VitsModel.from_pretrained(self.model_name)
+            self.model.eval()
+            self._loaded = True
 
     def synthesize(
         self,
@@ -54,15 +69,15 @@ class MMSVoice:
         Returns:
             WAV audio as bytes.
         """
-        if not self._loaded:
+        with self._synthesis_lock:
             self._load()
 
-        # Process text through MMS processor
-        inputs = self.processor(text=text, return_tensors="pt", language=language)
+            # Process text through MMS processor
+            inputs = self.processor(text=text, return_tensors="pt", language=language)
 
-        # Generate speech
-        with torch.no_grad():
-            output = self.model(**inputs)
+            # Generate speech
+            with torch.no_grad():
+                output = self.model(**inputs)
 
         # Extract audio waveform
         audio = output.waveform.squeeze().cpu().numpy()
@@ -89,6 +104,10 @@ class MMSVoice:
             wav.writeframes(audio_int16.tobytes())
 
         return buf.getvalue()
+
+
+_VOICE_CACHE: dict[str, MMSVoice] = {}
+_VOICE_CACHE_LOCK = threading.Lock()
 
 
 def discover_mvoices() -> list[dict]:
@@ -125,6 +144,17 @@ def synthesize_mms(
     language: str = "ctd",
     speed: float = 1.0,
 ) -> bytes:
-    """Convenience function: synthesize text to WAV bytes using MMS-TTS."""
-    voice = MMSVoice(model_name)
+    """Synthesize with lazy process-local reuse for the three configured models.
+
+    The cache is intentionally bounded to ``CONFIGURED_MMS_MODELS``. A custom
+    model id remains supported for API compatibility, but is not retained.
+    """
+    if model_name in CONFIGURED_MMS_MODELS:
+        with _VOICE_CACHE_LOCK:
+            voice = _VOICE_CACHE.get(model_name)
+            if voice is None:
+                voice = MMSVoice(model_name)
+                _VOICE_CACHE[model_name] = voice
+    else:
+        voice = MMSVoice(model_name)
     return voice.synthesize(text=text, language=language, speed=speed)

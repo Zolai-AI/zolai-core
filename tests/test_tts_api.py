@@ -14,15 +14,22 @@ Covers the signed-off BUILD contract:
 
 from __future__ import annotations
 
+import asyncio
+import importlib
+import io
+import sys
 import tempfile
+import wave
 from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 
-from zolai.api import auth
+from zolai.api import auth, tts_router as synthesis_api
 from zolai.api import tts as tts_api
 from zolai.api.rbac import classify_route
 from zolai.api.server import create_app
@@ -43,6 +50,123 @@ EXPECTED_GENERATION_COLUMNS = {
     "id", "voice_id", "batch_id", "input_sha256", "source_ref", "model",
     "api_version", "style", "manifest_path", "created_at",
 }
+
+
+def _wav_bytes() -> bytes:
+    output = io.BytesIO()
+    with wave.open(output, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(16_000)
+        wav.writeframes(b"\x00\x00" * 160)
+    return output.getvalue()
+
+
+class TestSynthesisCache:
+    def test_cache_hit_skips_inference(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setattr(synthesis_api, "TTS_AUDIO_DIR", tmp_path)
+        calls = 0
+
+        def fake_synthesis(**_kwargs) -> bytes:
+            nonlocal calls
+            calls += 1
+            return _wav_bytes()
+
+        monkeypatch.setattr(synthesis_api, "synthesize_mms", fake_synthesis)
+        request = synthesis_api.SynthesisRequest(text="Pasian", language="ctd")
+
+        first = asyncio.run(synthesis_api.synthesize(request))
+        second = asyncio.run(synthesis_api.synthesize(request))
+
+        assert calls == 1
+        assert first.audio_url == second.audio_url
+        assert first.duration_seconds and first.duration_seconds > 0
+
+    def test_concurrent_identical_requests_synthesize_once(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setattr(synthesis_api, "TTS_AUDIO_DIR", tmp_path)
+        calls = 0
+
+        def fake_synthesis(**_kwargs) -> bytes:
+            nonlocal calls
+            calls += 1
+            return _wav_bytes()
+
+        monkeypatch.setattr(synthesis_api, "synthesize_mms", fake_synthesis)
+        request = synthesis_api.SynthesisRequest(text="Topa", language="ctd")
+
+        async def run_pair():
+            return await asyncio.gather(
+                synthesis_api.synthesize(request), synthesis_api.synthesize(request)
+            )
+
+        responses = asyncio.run(run_pair())
+        assert calls == 1
+        assert responses[0].audio_url == responses[1].audio_url
+
+    def test_failure_leaves_no_valid_cache(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setattr(synthesis_api, "TTS_AUDIO_DIR", tmp_path)
+
+        def fail(**_kwargs) -> bytes:
+            raise RuntimeError("inference failed")
+
+        monkeypatch.setattr(synthesis_api, "synthesize_mms", fail)
+        request = synthesis_api.SynthesisRequest(text="Gam", language="ctd")
+
+        with pytest.raises(HTTPException):
+            asyncio.run(synthesis_api.synthesize(request))
+
+        assert list(tmp_path.glob("*.wav")) == []
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_cached_output_is_playable_wav(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setattr(synthesis_api, "TTS_AUDIO_DIR", tmp_path)
+        monkeypatch.setattr(synthesis_api, "synthesize_mms", lambda **_kwargs: _wav_bytes())
+
+        asyncio.run(
+            synthesis_api.synthesize(
+                synthesis_api.SynthesisRequest(text="Thupha", language="ctd")
+            )
+        )
+        cached = next(tmp_path.glob("*.wav"))
+        with wave.open(str(cached), "rb") as wav:
+            assert wav.getnframes() == 160
+            assert wav.getframerate() == 16_000
+
+
+def test_mms_configured_model_is_reused(monkeypatch) -> None:
+    # The base test environment deliberately omits the optional ML extra. Stub
+    # imports so this unit test exercises process-level cache ownership without
+    # downloading a model or requiring torch.
+    torch = ModuleType("torch")
+    torch.no_grad = lambda: None
+    transformers = ModuleType("transformers")
+    transformers.AutoProcessor = object
+    models = ModuleType("transformers.models")
+    vits = ModuleType("transformers.models.vits")
+    modeling = ModuleType("transformers.models.vits.modeling_vits")
+    modeling.VitsModel = object
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "transformers", transformers)
+    monkeypatch.setitem(sys.modules, "transformers.models", models)
+    monkeypatch.setitem(sys.modules, "transformers.models.vits", vits)
+    monkeypatch.setitem(sys.modules, "transformers.models.vits.modeling_vits", modeling)
+    sys.modules.pop("zolai.api.tts_backend.mms_tts", None)
+    module = importlib.import_module("zolai.api.tts_backend.mms_tts")
+    module._VOICE_CACHE.clear()
+    created = 0
+
+    class FakeVoice:
+        def __init__(self, _model_name: str):
+            nonlocal created
+            created += 1
+
+        def synthesize(self, **_kwargs) -> bytes:
+            return _wav_bytes()
+
+    monkeypatch.setattr(module, "MMSVoice", FakeVoice)
+    module.synthesize_mms("one", model_name="facebook/mms-tts-ctd")
+    module.synthesize_mms("two", model_name="facebook/mms-tts-ctd")
+    assert created == 1
 
 
 @pytest.fixture()
