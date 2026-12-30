@@ -1,4 +1,25 @@
 # Progress Tracker
+## 2026-12-30 (STT verification lint-gate investigation)
+
+- The authoritative repository lint commands are `ruff check zolai/` in
+  `.github/workflows/ci.yml` and `ruff check zolai tests` in
+  `.github/workflows/eval-smoke.yml`; both currently report the same 46 errors
+  (23 I001, 9 F821, 9 F401, 4 E501, 1 F841). The identical 46-error result is
+  present at `3055d2f^`, so the STT commit did not introduce or increase it.
+- Raw `ruff check .` reports 154 errors because it adds 103 E501 findings in
+  the tracked legacy standalone evaluator `eval/zolai_eval.py` and 5 F841
+  findings in tracked maintenance scripts to the official gate's 46 source
+  findings. These files are not generated or vendored, and no exclusions or
+  mass edits were made.
+- The previously reported 49-error baseline is reproducible at `6361425`;
+  commit `94a8bce` removed three route-safety findings, leaving 46 before the
+  STT change. The STT files remain Ruff-clean, and the focused STT, blocking-
+  endpoint-policy, and API-error-envelope suites pass (107 tests).
+- The official lint gate remains red on unrelated, pre-existing real source.
+  Resolving or formally baselining that repository debt requires Peter's scope
+  decision; this investigation did not weaken Ruff configuration or alter STT
+  behavior.
+
 ## 2026-12-30 (STT event-loop offloading)
 
 - Offloaded enabled synchronous `zolai_stt.transcribe` calls through Starlette's
