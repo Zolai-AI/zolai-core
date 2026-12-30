@@ -86,7 +86,7 @@ def test_frontend_capabilities_reports_contract():
     assert caps["module"] == "zolai.tts.frontend"
     assert "rule" in caps["phonemize_backends"]
     assert "ng" in caps["digraphs"]
-    assert caps["language_default"] == "ted"
+    assert caps["language_default"] == "ctd"
 
 
 def test_syllabify_convenience():
