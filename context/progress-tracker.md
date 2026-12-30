@@ -1,4 +1,17 @@
 # Progress Tracker
+## 2026-12-30 (STT speak-back cache failure-path coverage)
+
+- Added permanent regressions proving corrupt speak-back cache entries are
+  replaced with playable WAVs, valid entries are retained without replacement,
+  malformed synthesized audio leaves no cache artifact, and failed atomic
+  replacement propagates while cleaning only the current writer's temporary
+  file.
+- Production behavior is unchanged. The valid-cache regression deliberately
+  permits synthesis before cache validation, so it does not codify an inference-
+  skip guarantee.
+- Evidence: all 12 focused STT tests pass; both official Ruff gates, compile and
+  import checks, and the database-layer audit pass.
+
 ## 2026-12-30 (STT speak-back atomic cache writes)
 
 - Replaced the speak-back cache's `exists()`/direct final-path write with

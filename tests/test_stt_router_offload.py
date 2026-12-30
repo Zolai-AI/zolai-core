@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import os
 import sys
@@ -56,6 +57,13 @@ def _wav_bytes(sample: bytes = b"\x00\x01") -> bytes:
         wav.setframerate(16_000)
         wav.writeframes(sample)
     return output.getvalue()
+
+
+def _speak_back_path(audio_dir: Path, text: str, language: str) -> Path:
+    digest = hashlib.sha256(
+        f"zolai-default:{text}:1.0:{language}".encode()
+    ).hexdigest()[:16]
+    return audio_dir / f"stt-zolai-default-{digest}.wav"
 
 
 def test_transcription_and_synthesis_run_without_an_event_loop(
@@ -142,6 +150,110 @@ def test_concurrent_identical_speak_back_writes_are_atomic(
         assert wav.getnframes() > 0
         assert wav.readframes(wav.getnframes())
     assert not list(audio_dir.glob(f".{final_wav.name}.*.tmp"))
+
+
+def test_corrupt_speak_back_cache_is_replaced_with_playable_wav(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    cached_wav = _speak_back_path(audio_dir, "Ka dam hi.", "ctd")
+    cached_wav.write_bytes(b"corrupt cache")
+    replacement = _wav_bytes(b"\x02\x03\x04\x05")
+
+    monkeypatch.setattr(tts_backend, "synthesize_mms", lambda **_kwargs: replacement)
+    monkeypatch.setenv("ZOLAI_TTS_VOICES_DIR", str(tmp_path / "voices"))
+    monkeypatch.setenv("ZOLAI_TTS_AUDIO_DIR", str(audio_dir))
+
+    url = stt_router._synthesize_speak_back("Ka dam hi.", "ctd")
+
+    assert url == f"/api/v1/tts/audio/{cached_wav.name}"
+    assert cached_wav.read_bytes() == replacement
+    with wave.open(str(cached_wav), "rb") as wav:
+        assert wav.getnframes() > 0
+        assert wav.readframes(wav.getnframes()) == b"\x02\x03\x04\x05"
+    assert not list(audio_dir.glob(f".{cached_wav.name}.*.tmp"))
+
+
+def test_valid_speak_back_cache_is_retained_without_replace(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    cached_wav = _speak_back_path(audio_dir, "Ka dam hi.", "ctd")
+    cached_bytes = _wav_bytes(b"\x00\x01\x02\x03")
+    cached_wav.write_bytes(cached_bytes)
+    synthesis_calls = 0
+
+    def synthesize_mms(**_kwargs: Any) -> bytes:
+        nonlocal synthesis_calls
+        synthesis_calls += 1
+        return _wav_bytes(b"\x04\x05\x06\x07")
+
+    def unexpected_replace(*_args: Any, **_kwargs: Any) -> None:
+        pytest.fail("os.replace must not run for a valid cache entry")
+
+    monkeypatch.setattr(tts_backend, "synthesize_mms", synthesize_mms)
+    monkeypatch.setattr(os, "replace", unexpected_replace)
+    monkeypatch.setenv("ZOLAI_TTS_VOICES_DIR", str(tmp_path / "voices"))
+    monkeypatch.setenv("ZOLAI_TTS_AUDIO_DIR", str(audio_dir))
+
+    url = stt_router._synthesize_speak_back("Ka dam hi.", "ctd")
+
+    assert url == f"/api/v1/tts/audio/{cached_wav.name}"
+    assert synthesis_calls == 1
+    assert cached_wav.read_bytes() == cached_bytes
+    assert not list(audio_dir.glob(f".{cached_wav.name}.*.tmp"))
+
+
+def test_invalid_synthesized_wav_leaves_no_cache_artifact(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    audio_dir = tmp_path / "audio"
+    monkeypatch.setattr(tts_backend, "synthesize_mms", lambda **_kwargs: b"not a WAV")
+    monkeypatch.setenv("ZOLAI_TTS_VOICES_DIR", str(tmp_path / "voices"))
+    monkeypatch.setenv("ZOLAI_TTS_AUDIO_DIR", str(audio_dir))
+
+    with pytest.raises(ValueError, match="invalid WAV"):
+        stt_router._synthesize_speak_back("Ka dam hi.", "ctd")
+
+    assert audio_dir.is_dir()
+    assert list(audio_dir.iterdir()) == []
+
+
+def test_replace_failure_cleans_only_writer_owned_temporary_file(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    final_wav = _speak_back_path(audio_dir, "Ka dam hi.", "ctd")
+    foreign_temporary = audio_dir / f".{final_wav.name}.foreign.tmp"
+    foreign_temporary.write_bytes(b"owned by another writer")
+    replace_source: Path | None = None
+
+    def fail_replace(source: str | os.PathLike[str], _destination: str | os.PathLike[str]) -> None:
+        nonlocal replace_source
+        replace_source = Path(source)
+        raise OSError("forced replace failure")
+
+    monkeypatch.setattr(tts_backend, "synthesize_mms", lambda **_kwargs: _wav_bytes())
+    monkeypatch.setattr(os, "replace", fail_replace)
+    monkeypatch.setenv("ZOLAI_TTS_VOICES_DIR", str(tmp_path / "voices"))
+    monkeypatch.setenv("ZOLAI_TTS_AUDIO_DIR", str(audio_dir))
+
+    with pytest.raises(OSError, match="forced replace failure"):
+        stt_router._synthesize_speak_back("Ka dam hi.", "ctd")
+
+    assert replace_source is not None
+    assert replace_source != foreign_temporary
+    assert not replace_source.exists()
+    assert not final_wav.exists()
+    assert foreign_temporary.read_bytes() == b"owned by another writer"
+    assert list(audio_dir.iterdir()) == [foreign_temporary]
 
 
 @pytest.mark.anyio
