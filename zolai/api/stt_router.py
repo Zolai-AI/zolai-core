@@ -18,8 +18,10 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, UploadFile, File, Form
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
+
+from .errors import internal_http_error
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +58,7 @@ class TranscribeResponse(BaseModel):
 # ── Routes ─────────────────────────────────────────────────────────────────
 
 @router.get("/languages", response_model=LanguagesResponse)
-async def stt_languages():
+def stt_languages() -> LanguagesResponse:
     """Supported STT languages."""
     return LanguagesResponse(
         languages=[
@@ -74,7 +76,7 @@ async def stt_transcribe(
     audio: UploadFile = File(..., description="Audio file to transcribe"),
     language: str = Form(default="ctd"),
     model: Optional[str] = Form(default=None),
-):
+) -> TranscribeResponse:
     """Transcribe audio to text.
 
     When an external STT service (zolai-stt) is wired, this delegates to it.
@@ -116,19 +118,24 @@ async def stt_transcribe(
     except ImportError:
         pass
     except Exception as exc:
-        logger.exception("STT transcription failed")
-        raise HTTPException(
-            status_code=500, detail=f"STT transcription failed: {exc}"
+        raise internal_http_error(
+            exc,
+            logger=logger,
+            status_code=500,
+            operation="stt.transcribe",
+            code="transcription_failed",
+            message="Speech transcription failed. Retry in a few seconds.",
         ) from exc
 
     # Attempt local TTS "speak back" of the transcribed text.
     audio_url: Optional[str] = None
     if text.strip():
         try:
-            from ..api.tts_backend import synthesize_to_wav, synthesize_mms
-            from pathlib import Path
             import hashlib
             import os
+            from pathlib import Path
+
+            from ..api.tts_backend import synthesize_mms, synthesize_to_wav
 
             VOICES_DIR = Path(os.environ.get("ZOLAI_TTS_VOICES_DIR", "voice_models")).resolve()
             TTS_AUDIO_DIR = Path(

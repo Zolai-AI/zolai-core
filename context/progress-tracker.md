@@ -1,4 +1,19 @@
 # Progress Tracker
+## 2026-12-30 (Verifier-blocker API route safety expansion)
+
+- Expanded the H-015 verification scope only to the adjacent IPA, RAG, and STT
+  blockers identified by the repository-wide route-policy and error-envelope
+  gates. Converted handlers with no awaits to synchronous FastAPI handlers, and
+  kept the RAG fill operation async by explicitly offloading its synchronous
+  word-list helper.
+- Replaced STT backend exception disclosure with the shared
+  `internal_http_error` envelope. The stable 500 response now uses
+  `transcription_failed`; one server-side error record retains the raw exception
+  and traceback. Added focused request coverage for status/shape compatibility,
+  leak prevention, and exactly-once logging.
+- No endpoint path, schema, database, dependency, model, canonical data,
+  Explorer, deployment, or push behavior changed.
+
 ## 2026-12-30 (H-015 TTS exception and route-policy safety)
 
 - Replaced the synthesis route's interpolated backend exception response with

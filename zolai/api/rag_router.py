@@ -333,7 +333,7 @@ async def get_word_related(
     response_model=WordMorphologyResponse,
     dependencies=[Depends(require_scope("dataset:read"))],
 )
-async def get_word_morphology(
+def get_word_morphology(
     word: str,
 ) -> WordMorphologyResponse:
     """Morphological breakdown of a Zolai word (prefix, stem, suffix, root, POS).
@@ -361,7 +361,7 @@ async def get_word_morphology(
     response_model=WordListResponse,
     dependencies=[Depends(require_scope("dataset:read"))],
 )
-async def list_words(
+def list_words(
     limit: int = Query(200, ge=1, le=1000),
 ) -> WordListResponse:
     """List all known words across dictionary, vocabulary, and corpus tables.
@@ -413,7 +413,7 @@ async def fill_all_words(
     database and returns the breakdown for each. Use this to backfill morphology
     for words whose entry currently reports empty morphology.
     """
-    words_result = await list_words(limit=limit)
+    words_result = await run_in_threadpool(list_words, limit=limit)
     morph = get_morphology()
     results: list[dict[str, Any]] = []
 

@@ -54,6 +54,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from zolai.api import stt_router
 from zolai.api.desktop_router import router as desktop_router
 from zolai.api.errors import api_error, internal_error_envelope, internal_http_error
 from zolai.api.foundation_router import router as foundation_router
@@ -661,6 +662,43 @@ def test_converted_post_endpoints_hide_the_exception(
     assert "Traceback" not in response.text
     assert LEAKY in caplog.text
     assert operation in caplog.text
+
+
+def test_stt_transcription_failure_keeps_status_and_hides_backend_error(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The STT 500 keeps its status while exposing only the house envelope."""
+    backend = types.ModuleType("zolai_stt")
+
+    def fail_transcription(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError(LEAKY)
+
+    backend.transcribe = fail_transcription  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "zolai_stt", backend)
+    monkeypatch.setattr(stt_router, "STT_SERVICE_AVAILABLE", True)
+    application = FastAPI()
+    application.include_router(stt_router.router)
+    stt_client = TestClient(application, raise_server_exceptions=False)
+
+    with caplog.at_level(logging.ERROR):
+        response = stt_client.post(
+            "/api/v1/stt/transcribe",
+            files={"audio": ("sample.wav", b"RIFF", "audio/wav")},
+            data={"language": "ctd"},
+        )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == {
+        "error": "transcription_failed",
+        "message": "Speech transcription failed. Retry in a few seconds.",
+    }
+    assert LEAKY not in response.text
+    assert "Traceback" not in response.text
+    assert LEAKY in caplog.text
+    assert "Traceback" in caplog.text
+    assert "stt.transcribe" in caplog.text
+    assert sum(record.name == stt_router.logger.name for record in caplog.records) == 1
 
 
 class _Boom:

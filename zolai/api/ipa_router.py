@@ -164,13 +164,13 @@ class IPAFromZolaiResponse(BaseModel):
 
 
 @router.get("/health")
-async def ipa_health() -> dict[str, str]:
+def ipa_health() -> dict[str, str]:
     """Health check for the IPA bridge service."""
     return {"status": "ok", "service": "ipa-bridge", "version": "0.1.0"}
 
 
 @router.post("/to-zolai", response_model=IPAToZolaiResponse)
-async def convert_ipa_to_zolai(req: IPAToZolaiRequest) -> IPAToZolaiResponse:
+def convert_ipa_to_zolai(req: IPAToZolaiRequest) -> IPAToZolaiResponse:
     """Convert IPA transcription to Zolai/Tedim orthography."""
     zolai = ipa_to_zolai(req.ipa, apply_tones=req.apply_tones)
 
@@ -189,7 +189,7 @@ async def convert_ipa_to_zolai(req: IPAToZolaiRequest) -> IPAToZolaiResponse:
 
 
 @router.post("/to-ipa", response_model=ZolaiToIPAResponse)
-async def convert_zolai_to_ipa(req: ZolaiToIPARequest) -> ZolaiToIPAResponse:
+def convert_zolai_to_ipa(req: ZolaiToIPARequest) -> ZolaiToIPAResponse:
     """Convert Zolai/Tedim orthography to IPA transcription."""
     ipa = zolai_to_ipa(req.text, include_tones=req.include_tones)
 
@@ -206,7 +206,7 @@ async def convert_zolai_to_ipa(req: ZolaiToIPARequest) -> ZolaiToIPAResponse:
 
 
 @router.post("/round-trip", response_model=RoundTripResponse)
-async def round_trip(req: RoundTripRequest) -> RoundTripResponse:
+def round_trip(req: RoundTripRequest) -> RoundTripResponse:
     """Perform IPA → Zolai → IPA round-trip stability check."""
     zolai, back, is_stable = round_trip_ipa_zolai(req.ipa)
 
@@ -219,19 +219,19 @@ async def round_trip(req: RoundTripRequest) -> RoundTripResponse:
 
 
 @router.get("/maps/consonants")
-async def get_consonant_map() -> dict[str, str]:
+def get_consonant_map() -> dict[str, str]:
     """Return the IPA→Zolai consonant mapping table."""
     return IPA_ZOLAI_MAP
 
 
 @router.get("/maps/vowels")
-async def get_vowel_map() -> dict[str, str]:
+def get_vowel_map() -> dict[str, str]:
     """Return the IPA→Zolai vowel mapping table."""
     return {k: v for k, v in IPA_ZOLAI_MAP.items() if len(k) == 1 and k in "aeiouəɛɔɐ"}
 
 
 @router.get("/maps/tones")
-async def get_tone_map() -> dict[str, str]:
+def get_tone_map() -> dict[str, str]:
     """Return the IPA tone → Zolai tone number mapping table."""
     return IPA_TO_ZOLAI_TONES
 
@@ -251,7 +251,7 @@ def _word_row_to_pair(row: dict[str, Any]) -> IPAWordPair:
 
 
 @router.get("/words", response_model=IPAWordList)
-async def list_ipa_words(
+def list_ipa_words(
     q: str | None = Query(
         default=None,
         description="Optional substring filter on headword or IPA",
@@ -306,7 +306,7 @@ async def list_ipa_words(
 
 
 @router.get("/word/{word}", response_model=IPAWordResponse)
-async def get_ipa_word(word: str) -> IPAWordResponse:
+def get_ipa_word(word: str) -> IPAWordResponse:
     """Get the stored IPA transcription for a single headword."""
     db = get_manager()
     rows = db.lookup_word(word)
@@ -329,7 +329,7 @@ async def get_ipa_word(word: str) -> IPAWordResponse:
 
 
 @router.put("/word/{word}", response_model=IPAWordResponse)
-async def put_ipa_word(
+def put_ipa_word(
     word: str,
     req: IPAWordRequest,
     _key: dict = Depends(require_scope("dataset:edit")),
@@ -364,7 +364,7 @@ async def put_ipa_word(
 
 
 @router.post("/word/{word}/from-zolai", response_model=IPAFromZolaiResponse)
-async def ipa_from_zolai(word: str, req: IPAFromZolaiRequest) -> IPAFromZolaiResponse:
+def ipa_from_zolai(word: str, req: IPAFromZolaiRequest) -> IPAFromZolaiResponse:
     """Auto-generate IPA from Zolai orthography using the IPA bridge.
 
     Does not persist — returns the generated IPA for the caller to review and
