@@ -1,4 +1,22 @@
 # Progress Tracker
+## 2026-12-30 (STT speak-back atomic cache writes)
+
+- Replaced the speak-back cache's `exists()`/direct final-path write with
+  validated WAV bytes, an exclusively created same-directory temporary file,
+  atomic `os.replace()`, and writer-owned temporary cleanup. Concurrent workers
+  can publish the same content-addressed filename without exposing a partial WAV
+  or deleting another worker's source/final file.
+- Added a synchronized two-writer regression proving each writer reaches
+  `os.replace()` with a unique source, the shared final WAV is readable and
+  non-empty, and no temporary artifact remains. Cache names, URLs, best-effort
+  response behavior, schemas, dependencies, database, and deployment are
+  unchanged.
+- The exact eval-smoke mypy command passed without network access under an
+  already-installed Python 3.12 mypy environment:
+  `mypy zolai/eval --ignore-missing-imports --follow-imports=silent`. Repeating
+  this gate in the repository's Python 3.14 CI environment remains a residual
+  compatibility risk.
+
 ## 2026-12-30 (Core Ruff CI gate cleanup)
 
 - Cleared the 46 findings shared by the two authoritative CI commands:
@@ -15,10 +33,10 @@
   `All checks passed!`; Python 3.14 `compileall` plus imports of all touched
   modules pass; `scripts/audit_db_layers.py` passes; focused agent-tool, API
   smoke, blocking-endpoint-policy, error-envelope, and STT suites pass 145
-  tests. Mypy is installed by the eval-smoke CI job immediately before running
-  `mypy zolai/eval --ignore-missing-imports --follow-imports=silent`, but is not
-  available in the repository venv, so that exact command remains an external
-  CI verification requirement under the no-network/no-dependency-mutation gate.
+  tests. The exact eval-smoke command,
+  `mypy zolai/eval --ignore-missing-imports --follow-imports=silent`, also passes
+  from an already-installed Python 3.12 environment without network access;
+  Python 3.14 CI repetition remains the residual compatibility check.
 
 ## 2026-12-30 (STT verification lint-gate investigation)
 

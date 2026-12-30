@@ -15,7 +15,13 @@ result can be spoken back ("local speak").
 
 from __future__ import annotations
 
+import hashlib
+import io
 import logging
+import os
+import tempfile
+import wave
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -56,12 +62,24 @@ class TranscribeResponse(BaseModel):
     audio_url: Optional[str] = None  # Local TTS audio URL for "speak back"
 
 
+def _valid_wav_bytes(data: bytes) -> bool:
+    try:
+        with wave.open(io.BytesIO(data), "rb") as wav:
+            return wav.getnframes() > 0 and wav.getframerate() > 0
+    except (EOFError, wave.Error):
+        return False
+
+
+def _valid_wav_file(path: Path) -> bool:
+    try:
+        with wave.open(str(path), "rb") as wav:
+            return wav.getnframes() > 0 and wav.getframerate() > 0
+    except (OSError, EOFError, wave.Error):
+        return False
+
+
 def _synthesize_speak_back(text: str, language: str) -> Optional[str]:
     """Synthesize and persist speak-back audio outside the request event loop."""
-    import hashlib
-    import os
-    from pathlib import Path
-
     from ..api.tts_backend import synthesize_mms, synthesize_to_wav
 
     voices_dir = Path(os.environ.get("ZOLAI_TTS_VOICES_DIR", "voice_models")).resolve()
@@ -87,8 +105,24 @@ def _synthesize_speak_back(text: str, language: str) -> Optional[str]:
     digest = hashlib.sha256(f"{voice}:{text}:1.0:{language}".encode()).hexdigest()[:16]
     filename = f"stt-{safe_voice}-{digest}.wav"
     filepath = tts_audio_dir / filename
-    if not filepath.exists():
-        filepath.write_bytes(wav_bytes)
+    if not _valid_wav_file(filepath):
+        if not _valid_wav_bytes(wav_bytes):
+            raise ValueError("speak-back synthesis returned an invalid WAV")
+
+        temporary: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=filepath.parent,
+                prefix=f".{filepath.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as temporary_file:
+                temporary = Path(temporary_file.name)
+                temporary_file.write(wav_bytes)
+            os.replace(temporary, filepath)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
     return f"/api/v1/tts/audio/{filename}"
 
 
