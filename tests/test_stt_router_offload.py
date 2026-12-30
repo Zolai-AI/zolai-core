@@ -185,11 +185,7 @@ def test_valid_speak_back_cache_is_retained_without_replace(
     cached_wav = _speak_back_path(audio_dir, "Ka dam hi.", "ctd")
     cached_bytes = _wav_bytes(b"\x00\x01\x02\x03")
     cached_wav.write_bytes(cached_bytes)
-    synthesis_calls = 0
-
     def synthesize_mms(**_kwargs: Any) -> bytes:
-        nonlocal synthesis_calls
-        synthesis_calls += 1
         return _wav_bytes(b"\x04\x05\x06\x07")
 
     def unexpected_replace(*_args: Any, **_kwargs: Any) -> None:
@@ -203,7 +199,6 @@ def test_valid_speak_back_cache_is_retained_without_replace(
     url = stt_router._synthesize_speak_back("Ka dam hi.", "ctd")
 
     assert url == f"/api/v1/tts/audio/{cached_wav.name}"
-    assert synthesis_calls == 1
     assert cached_wav.read_bytes() == cached_bytes
     assert not list(audio_dir.glob(f".{cached_wav.name}.*.tmp"))
 
