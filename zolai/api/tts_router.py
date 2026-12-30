@@ -12,6 +12,7 @@ import hashlib
 import io
 import logging
 import os
+import tempfile
 import threading
 import wave
 import weakref
@@ -113,12 +114,20 @@ def _synthesize_cached(request: SynthesisRequest, filepath: Path, voice_path: Pa
         if not _valid_wav_bytes(wav_bytes):
             raise ValueError("synthesis returned an invalid WAV")
 
-        temporary = filepath.with_name(f".{filepath.name}.{threading.get_ident()}.tmp")
+        temporary: Path | None = None
         try:
-            temporary.write_bytes(wav_bytes)
+            with tempfile.NamedTemporaryFile(
+                dir=filepath.parent,
+                prefix=f".{filepath.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as temporary_file:
+                temporary = Path(temporary_file.name)
+                temporary_file.write(wav_bytes)
             os.replace(temporary, filepath)
         finally:
-            temporary.unlink(missing_ok=True)
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
         duration = _wav_duration(filepath)
         if duration is None:

@@ -15,10 +15,12 @@ Covers the signed-off BUILD contract:
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import importlib
 import io
 import sys
 import tempfile
+import threading
 import wave
 from collections.abc import Iterator
 from pathlib import Path
@@ -104,6 +106,52 @@ class TestSynthesisCache:
         responses = asyncio.run(run_pair())
         assert calls == 1
         assert responses[0].audio_url == responses[1].audio_url
+
+    def test_independent_writers_use_distinct_atomic_temp_files(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        destination = tmp_path / "tts-shared.wav"
+        request = synthesis_api.SynthesisRequest(text="Topa", language="ctd")
+        synthesis_barrier = threading.Barrier(2)
+        replaced_sources: list[Path] = []
+        replaced_sources_guard = threading.Lock()
+        real_replace = synthesis_api.os.replace
+
+        def fake_synthesis(**_kwargs) -> bytes:
+            synthesis_barrier.wait(timeout=5)
+            return _wav_bytes()
+
+        def record_replace(source, target) -> None:
+            with replaced_sources_guard:
+                replaced_sources.append(Path(source))
+            real_replace(source, target)
+
+        # Model separate Uvicorn workers: their keyed locks do not coordinate.
+        monkeypatch.setattr(synthesis_api, "_cache_lock", lambda _key: threading.Lock())
+        monkeypatch.setattr(synthesis_api, "synthesize_mms", fake_synthesis)
+        monkeypatch.setattr(synthesis_api.os, "replace", record_replace)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [
+                executor.submit(
+                    synthesis_api._synthesize_cached,
+                    request,
+                    destination,
+                    tmp_path / "missing.onnx",
+                )
+                for _ in range(2)
+            ]
+            durations = [future.result(timeout=5) for future in futures]
+
+        assert all(duration > 0 for duration in durations)
+        assert len(replaced_sources) == 2
+        assert len(set(replaced_sources)) == 2
+        assert all(path.parent == tmp_path for path in replaced_sources)
+        assert destination.stat().st_size > 0
+        with wave.open(str(destination), "rb") as wav:
+            assert wav.getnframes() == 160
+            assert wav.getframerate() == 16_000
+        assert list(tmp_path.glob(".*.tmp")) == []
 
     def test_failure_leaves_no_valid_cache(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr(synthesis_api, "TTS_AUDIO_DIR", tmp_path)

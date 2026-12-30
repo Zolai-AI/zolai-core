@@ -1,4 +1,23 @@
 # Progress Tracker
+## 2026-12-30 (H-015 multi-worker TTS cache-write safety)
+
+- Replaced thread-ID-derived temporary WAV names with exclusively created,
+  per-write `NamedTemporaryFile` paths in `TTS_AUDIO_DIR`. Content-addressed
+  final names, atomic `os.replace`, process-local keyed locks, WAV validation,
+  cleanup, API behavior, and model reuse remain unchanged.
+- Added a deterministic independent-writer regression that bypasses the
+  process-local lock to model two Uvicorn workers. It proves both writers use
+  distinct temporary paths, the shared final WAV remains readable and
+  non-empty, and no temporary artifact remains.
+- Evidence: `tests/test_tts_api.py` passes 24 tests; Ruff passes on both touched
+  Python files; `scripts/audit_db_layers.py` passes. The repository suite
+  reached 4,408 passed, 23 skipped, 1 xfailed, and 84 pre-existing/unrelated
+  failures; the two checks naming `tts_router.py` report unchanged exception-
+  envelope and async-route-policy debt outside this cache-write patch. A real
+  MMS smoke remains deferred because it may require model downloads.
+  Distributed locking, daemons, and cleanup jobs remain deliberately out of
+  scope.
+
 ## 2026-12-30 (H-015 TTS cache and IPA evidence)
 
 - Added pre-inference content-addressed WAV cache reads, atomic cache writes,
