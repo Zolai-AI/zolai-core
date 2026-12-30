@@ -254,7 +254,7 @@ class TestPublicChatGenerationGate:
         # A real credential resolves on the middleware, so the gate lifts.
         assert "generation_requires_auth" not in body
 
-    def test_bad_key_stays_anonymous_not_401(
+    def test_bad_key_is_rejected_instead_of_downgraded_to_anonymous(
         self, client, data_db, auth_db, monkeypatch
     ) -> None:
         monkeypatch.setenv("ZOLAI_API_AUTH", "warn")
@@ -266,9 +266,8 @@ class TestPublicChatGenerationGate:
             json={"message": "pasian"},
             headers=_headers({"plaintext": "zolai_sk_does_not_exist"}),
         )
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["generation_requires_auth"] is True
+        assert resp.status_code == 401
+        assert resp.json()["detail"]["reason"] == "invalid_api_key"
 
 
 class TestAdminAssistant:

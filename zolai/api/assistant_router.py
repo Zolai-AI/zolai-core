@@ -40,7 +40,7 @@ from ..data.repositories import get_repository
 from ..engines import engine_mode, llm_allowed
 from ..shared.clock import stamp
 from . import auth, rbac
-from .errors import api_error
+from .errors import api_error, provider_error_code
 from .ui_stream import UI_STREAM_HEADERS, stream_queued, tool_progress, ui_stream
 
 # ── Role-specific system prompts ──────────────────────────────────────────────
@@ -473,7 +473,7 @@ def run_assistant(
         # errors and response bodies in it) — that must never reach a caller.
         # Non-provider failures get a fixed code; the raw exception already
         # reaches the log below.
-        provider_error = getattr(exc, "code", None) or "PROVIDER_UNAVAILABLE"
+        provider_error = provider_error_code(exc, "PROVIDER_UNAVAILABLE")
         logger.info("assistant %s degraded to retrieval-only: %s", assistant, exc)
         out = _retrieval_only(message, allow)
         out["provider_error"] = provider_error
@@ -516,7 +516,7 @@ def run_assistant(
     if not answer:
         # Provider failed mid-loop → honest fallback, never a blank 200.
         out = _retrieval_only(message, allow)
-        out["provider_error"] = str(loop_result.get("error") or "empty_reply")
+        out["provider_error"] = "AGENT_LOOP_FAILED" if loop_result.get("error") else "empty_reply"
         return _finish(
             out, message, admin=admin, persist=persist, started=started,
             requested_provider=provider, requested_model=model,
@@ -536,7 +536,7 @@ def run_assistant(
         "latency_ms": round((time.monotonic() - started) * 1000, 2),
     }
     if not loop_result.get("ok"):
-        out["loop_error"] = str(loop_result.get("error") or "")
+        out["loop_error"] = "AGENT_LOOP_FAILED"
     return _finish(
         out, message, admin=admin, persist=persist, started=started,
         requested_provider=provider, requested_model=model,

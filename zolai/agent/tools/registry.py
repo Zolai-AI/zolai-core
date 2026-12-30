@@ -163,33 +163,13 @@ _MYANMAR_SPECS: dict[str, ToolSpec] = {
 }
 
 #: Public (retrieval-only) tools — safe for anonymous callers.
-PUBLIC_TOOLS: tuple[str, ...] = (
-    "rag_search",
-    "word_evidence",
-    "word_related",
-    "analyze_text",
-    "grammar_check",
-    "dictionary_lookup",
-    "verse_lookup",
-    "dictionary_search",
-    "sentences_check",
-    "zolai_to_ipa",
-    "ipa_to_zolai",
-    "ipa_round_trip",
-    "pos_list",
-    "stt_languages",
-    "zolai_context",
-    "zolai_system_prompt",
-) + MYANMAR_TOOLS
-
-#: The anonymous subset of :data:`PUBLIC_TOOLS` (the assistant's public set).
-ANONYMOUS_TOOLS: frozenset[str] = frozenset(
+PUBLIC_TOOLS: frozenset[str] = frozenset(
     {
         "rag_search",
-        "dictionary_lookup",
         "word_evidence",
-        "verse_lookup",
         "grammar_check",
+        "dictionary_lookup",
+        "verse_lookup",
         "dictionary_search",
         "sentences_check",
         "zolai_to_ipa",
@@ -202,6 +182,13 @@ ANONYMOUS_TOOLS: frozenset[str] = frozenset(
         *MYANMAR_TOOLS,
     }
 )
+
+#: One anonymous, read-only baseline. These names intentionally reference the
+#: same immutable object, so public and anonymous discovery cannot drift.
+ANONYMOUS_TOOLS: frozenset[str] = PUBLIC_TOOLS
+
+#: Read-only analysis tools reserved for authenticated members and above.
+MEMBER_TOOLS: tuple[str, ...] = ("word_related", "analyze_text")
 
 #: Admin extras — knowledge-base introspection + proposal surfaces, plus the
 #: read-only local-learning ledger (runs, versions, vector index).
@@ -425,6 +412,7 @@ def allow_list(scope: str, *, granted: Iterable[str] | None = None) -> frozenset
     elif scope == "member":
         tier = (
             frozenset(PUBLIC_TOOLS)
+            | frozenset(MEMBER_TOOLS)
             | frozenset(FOUNDATION_TOOL_NAMES)
             | frozenset(LANGUAGE_TOOL_NAMES)
             | frozenset(LEARNING_READ_TOOLS)
@@ -432,6 +420,7 @@ def allow_list(scope: str, *, granted: Iterable[str] | None = None) -> frozenset
     elif scope == "admin":
         tier = (
             frozenset(PUBLIC_TOOLS)
+            | frozenset(MEMBER_TOOLS)
             | frozenset(FOUNDATION_TOOL_NAMES)
             | frozenset(LANGUAGE_TOOL_NAMES)
             | frozenset(LEARNING_TOOL_NAMES)

@@ -27,7 +27,7 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..data.database import get_manager
 from ..shared.clock import stamp
@@ -58,6 +58,23 @@ class PosEntryOut(BaseModel):
     active: int
     created_at: str | None = None
     updated_at: str | None = None
+
+
+class AdminDictionaryPatch(BaseModel):
+    """Explicit dictionary fields accepted by the admin PATCH contract."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    zolai: str | None = Field(default=None, min_length=1)
+    english: str | None = Field(default=None, min_length=1)
+    english_clean: str | None = None
+    myanmar: str | None = None
+    pos: str | None = None
+    pos_canonical: str | None = None
+    ipa: str | None = None
+    review_status: str | None = None
+    source: str | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class SentenceCheckOut(BaseModel):
@@ -166,11 +183,8 @@ def _row_to_pair(row: dict[str, Any]) -> PairOut:
 
 # ── POS registry ─────────────────────────────────────────────────────────
 
-@router.get("/pos", response_model=list[PosEntryOut], summary="List POS tags (admin)")
-def admin_pos_list(
-    _key: dict = Depends(rbac.require_role(rbac.ROLE_ADMIN)),
-) -> list[PosEntryOut]:
-    """List all POS tags."""
+def list_pos_entries() -> list[PosEntryOut]:
+    """Read the POS registry for both public and admin routes."""
     mgr = get_manager()
     with mgr.engine.connect() as conn:
         from sqlalchemy import MetaData, Table, select
@@ -179,6 +193,14 @@ def admin_pos_list(
         table = Table("pos_entries", metadata, autoload_with=mgr.engine)
         rows = conn.execute(select(table)).fetchall()
     return [_row_to_pos(dict(row._mapping)) for row in rows]
+
+
+@router.get("/pos", response_model=list[PosEntryOut], summary="List POS tags (admin)")
+def admin_pos_list(
+    _key: dict = Depends(rbac.require_role(rbac.ROLE_ADMIN)),
+) -> list[PosEntryOut]:
+    """List all POS tags."""
+    return list_pos_entries()
 
 
 @router.post("/pos", response_model=PosEntryOut, summary="Create a POS tag (admin)")
@@ -362,10 +384,10 @@ def admin_dictionary_get(
 @router.patch("/dictionary/{entry_id}", response_model=dict[str, Any], summary="Update a dictionary entry (admin)")
 def admin_dictionary_update(
     entry_id: int,
-    body: dict[str, Any],
+    body: AdminDictionaryPatch,
     _key: dict = Depends(rbac.require_role(rbac.ROLE_ADMIN)),
 ) -> dict[str, Any]:
-    """Update arbitrary fields on a dictionary entry. Admin only."""
+    """Update explicitly allowlisted fields on a dictionary entry. Admin only."""
     mgr = get_manager()
     try:
         with mgr.engine.begin() as conn:
@@ -381,18 +403,26 @@ def admin_dictionary_update(
                     detail=api_error("entry_not_found", f"Dictionary entry {entry_id} not found"),
                 )
 
-            allowed = {
-                "zolai", "english", "english_clean", "myanmar", "pos",
-                "pos_canonical", "ipa", "review_status", "source", "confidence",
-            }
-            update_data = {k: v for k, v in body.items() if k in allowed}
-            update_data["updated_at"] = stamp()
-
+            update_data = body.model_dump(exclude_unset=True)
             if not update_data:
                 raise HTTPException(
                     status_code=400,
                     detail=api_error("no_fields", "No updatable fields provided"),
                 )
+            if "zolai" in update_data:
+                from .dictionary_router import _check_zvs_headword
+
+                valid, violations = _check_zvs_headword(str(update_data["zolai"]))
+                if not valid:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=api_error(
+                            "zvs_violation",
+                            "Zolai headword is not ZVS 2018 compliant: "
+                            + "; ".join(violations),
+                        ),
+                    )
+            update_data["updated_at"] = stamp()
 
             conn.execute(update(table).where(table.c.id == entry_id).values(update_data))
 

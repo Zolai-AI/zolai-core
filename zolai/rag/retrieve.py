@@ -1036,6 +1036,8 @@ class UnifiedRetriever:
         # dependency of the agent tooling so a module-level import risks a
         # cycle, and an import failure must degrade to the evidence fallback
         # rather than 500 the endpoint.
+        from ..api.errors import provider_error_code
+
         try:
             from ..agent.synthesis import make_chat_fn
 
@@ -1049,7 +1051,7 @@ class UnifiedRetriever:
                 "retrieval_only": True,
                 "provider": "",
                 "model": "",
-                "provider_error": str(exc)[:200],
+                "provider_error": provider_error_code(exc, "provider_unavailable"),
             }
 
         system = (
@@ -1093,6 +1095,8 @@ class UnifiedRetriever:
                 None,
             )
         except Exception as exc:
+            from ..api.errors import provider_error_code
+
             log.warning("rag: provider call failed: %s", exc)
             return {
                 **base,
@@ -1101,7 +1105,7 @@ class UnifiedRetriever:
                 "retrieval_only": True,
                 "provider": str(meta.get("catalog_id") or ""),
                 "model": str(meta.get("model") or ""),
-                "provider_error": str(exc)[:200],
+                "provider_error": provider_error_code(exc, "provider_call_failed"),
             }
 
         # ChatFn returns {"text", "tool_calls", "latency_ms"} - not "content".

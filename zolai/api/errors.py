@@ -53,14 +53,34 @@ authored by this repository (a literal, or the caller's own identifier).
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from fastapi import HTTPException
 
-__all__ = ["api_error", "internal_error_envelope", "internal_http_error"]
+__all__ = [
+    "api_error",
+    "internal_error_envelope",
+    "internal_http_error",
+    "provider_error_code",
+]
 
 #: LogRecord attributes that ``Logger.error(extra=...)`` refuses to overwrite.
 _RESERVED_LOG_KEYS = frozenset(vars(logging.LogRecord("", 0, "", 0, "", (), None)))
+_PROVIDER_CODE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+
+
+def provider_error_code(exc: BaseException, default: str) -> str:
+    """Return a provider's stable symbolic code, never its message text.
+
+    Provider adapters in this package declare upper-case constants. Rejecting
+    arbitrary lower-case or punctuated values prevents third-party exception
+    attributes from becoming a second channel for response-body disclosure.
+    """
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and _PROVIDER_CODE.fullmatch(code):
+        return code
+    return default
 
 
 def api_error(code: str, message: str, **extra: Any) -> dict[str, Any]:

@@ -58,7 +58,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from ..agent.tools.executor import execute_tool
-from ..agent.tools.registry import allow_list, tool_tier_for_record
+from ..agent.tools.registry import allow_list_for_record
 from ..agent.tools.types import ToolCall, ToolResult
 from ..mcp import protocol
 from .security import get_cors_origins
@@ -71,16 +71,10 @@ router = APIRouter(prefix="/api/v1", tags=["mcp"])
 root_router = APIRouter(tags=["mcp"])
 
 
-def tool_scope_for_request(request: Request) -> str:
-    """Tool scope for the caller, derived server-side from the resolved key.
-
-    Delegates to :func:`zolai.agent.tools.registry.tool_tier_for_record` so the
-    role → tier table is written **once**.  Inlining a ``public``/``admin``
-    mapping here is how a new role lands as a tier that ``allow_list`` raises
-    on — which is a 500 on every MCP call, not an honest 403.
-    """
+def tool_allow_list_for_request(request: Request) -> frozenset[str]:
+    """Tool inventory narrowed by both the caller's role and granted scopes."""
     record: dict[str, Any] | None = getattr(request.state, "api_key", None)
-    return tool_tier_for_record(record)
+    return allow_list_for_record(record)
 
 
 def _origin_refused(request: Request) -> Response | None:
@@ -157,8 +151,7 @@ async def handle_mcp_request(request: Request) -> Response:
     if refused is not None:
         return refused
 
-    scope = tool_scope_for_request(request)
-    allow = allow_list(scope)
+    allow = tool_allow_list_for_request(request)
     declared_version = request.headers.get(protocol.PROTOCOL_VERSION_HEADER)
 
     raw = await request.body()

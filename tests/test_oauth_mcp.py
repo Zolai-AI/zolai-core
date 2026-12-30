@@ -1620,7 +1620,10 @@ class TestStrictChallenge:
         assert "www-authenticate" not in response.headers
         tools = response.json()["result"]["tools"]
         # Admin user via rbac.role_for — strictly wider than the anonymous set.
-        assert len(tools) == len(allow_list("admin"))
+        names = {tool["name"] for tool in tools}
+        assert len(names) > len(allow_list("public"))
+        assert names <= allow_list("admin")
+        assert "provider_status" in names
         assert len(tools) > len(allow_list("public"))
 
     def test_strict_flag_rejects_an_expired_bearer_with_invalid_token(

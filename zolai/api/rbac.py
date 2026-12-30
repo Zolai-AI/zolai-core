@@ -205,7 +205,9 @@ PUBLIC_ROUTES: tuple[tuple[str | None, str], ...] = (
     # Anonymous Studio reads (plan §B table).
     ("GET", "/api/v1/search"),
     ("POST", "/api/v1/search"),
+    ("POST", "/api/v1/retrieval/search"),
     ("POST", "/api/v1/rag"),
+    ("GET", "/api/v1/pos"),
     # `GET /api/v1/foundation/stats` was removed from this table (core#18):
     # it dumps raw/staging/canonical counts, review pending/resolved and
     # `cost_summary` — ops telemetry, not a Studio read.  `classify_route`
@@ -244,6 +246,8 @@ PUBLIC_ROUTES: tuple[tuple[str | None, str], ...] = (
     # in PUBLIC_PREFIXES just below; the mutating halves of those same prefixes
     # are method-scoped admins in ADMIN_METHOD_ROUTES.
     ("POST", "/api/v1/learning/corpus/check"),  # per-verse quality probe
+    ("GET", "/api/v1/stt/languages"),
+    ("POST", "/api/v1/stt/transcribe"),
 )
 
 #: Prefix entries: ``(method, prefix)`` — ``/api/v1/word`` covers every
@@ -350,11 +354,6 @@ MEMBER_PREFIXES: tuple[str, ...] = (
     # Declared member so ``classify_route`` stays honest for the completeness
     # guard in tests/test_rbac_public_matrix.py.
     "/api/v1/tts",
-    # ``/api/v1/stt`` — STT language listing (public) and transcription
-    # (public, graceful when zolai-stt is not wired).
-    # (``zolai/api/stt_router.py``). Declared public so the explorer can
-    # discover supported languages without a credential.
-    "/api/v1/stt",
 )
 
 #: Strict admin surface (401 anon in warn *and* enforce + scope-gated).

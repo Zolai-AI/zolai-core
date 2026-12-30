@@ -94,14 +94,14 @@ def _search(q: str, dir: str, limit: int, offset: int) -> SearchResponse:
             metadata = MetaData()
             table = Table("dictionary", metadata, autoload_with=mgr.engine)
 
-            # Build conditions
-            conditions = []
+            # One predicate feeds both count and page queries. In particular,
+            # ``both`` means Zolai OR English, never two chained WHERE clauses.
+            predicates = []
             if dir in ("zo-en", "both"):
-                conditions.append(table.c.zolai.ilike(f"%{q}%"))
+                predicates.append(table.c.zolai.ilike(f"%{q}%"))
             if dir in ("en-zo", "both"):
-                conditions.append(table.c.english_clean.ilike(f"%{q}%"))
-
-            where_clause = or_(*conditions) if conditions else select(table).where(True).whereclause
+                predicates.append(table.c.english_clean.ilike(f"%{q}%"))
+            where_clause = or_(*predicates)
 
             # Count
             count_stmt = select(func.count()).select_from(table).where(where_clause)
@@ -126,7 +126,7 @@ def _search(q: str, dir: str, limit: int, offset: int) -> SearchResponse:
             if key not in seen:
                 seen.add(key)
                 deduped.append(item)
-        items = deduped[offset:offset + limit]
+        items = deduped
 
     except HTTPException:
         raise

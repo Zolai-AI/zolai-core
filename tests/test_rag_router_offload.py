@@ -7,7 +7,7 @@ other in-flight request for its whole duration.
 
 Measured on production (api.zolai.space, 2.4GB corpus, 269k vector rows):
 
-- ``POST /api/v1/search`` with a multi-token query — **8.4s** steady state,
+- ``POST /api/v1/retrieval/search`` with a multi-token query — **8.4s** steady state,
   **32s** on the first call, which pays the embedder load and the vector-index
   build;
 - while one of those ran, ``GET /health`` timed out at 60s.
@@ -41,7 +41,7 @@ PROBES: list[tuple[str, str, dict | None, str]] = [
     ("POST", "/api/v1/analyze/word", {"word": "pasian"}, "analyze_sentence"),
     ("POST", "/api/v1/analyze/sentence", {"text": "Pasian in leitung a piangsak hi."}, "analyze_sentence"),
     ("POST", "/api/v1/analyze/paragraph", {"text": "Pasian in leitung a piangsak hi."}, "analyze_paragraph"),
-    ("POST", "/api/v1/search", {"query": "pasian is god", "limit": 10}, "search"),
+    ("POST", "/api/v1/retrieval/search", {"query": "pasian is god", "limit": 10}, "search"),
     ("POST", "/api/v1/rag", {"question": "what is pasian?"}, "rag_query"),
     ("GET", "/api/v1/knowledge/version", None, "get_knowledge_version"),
     ("GET", "/api/v1/knowledge/statistics", None, "get_knowledge_statistics"),
@@ -50,15 +50,7 @@ PROBES: list[tuple[str, str, dict | None, str]] = [
 
 @pytest.fixture()
 def client() -> TestClient:
-    """Mount only the router whose handler behavior this suite verifies.
-
-    The full application also exposes an older dictionary-search POST at
-    ``/api/v1/search``. FastAPI dispatches the first matching route, so using
-    the full app would validate that route's ``q`` body before the RAG search
-    handler could run. A router-only app preserves FastAPI request validation,
-    dependency execution, dispatch, and exception handling while ensuring each
-    probe reaches the intended RAG handler.
-    """
+    """Mount the router while preserving FastAPI validation and dispatch."""
     application = FastAPI()
     application.include_router(rag_router)
     return TestClient(application, raise_server_exceptions=False)

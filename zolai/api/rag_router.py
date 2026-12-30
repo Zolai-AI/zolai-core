@@ -520,7 +520,7 @@ async def analyze_paragraph(
 
 
 @router.post(
-    "/search",
+    "/retrieval/search",
     response_model=SearchResponse,
     dependencies=[Depends(require_scope("dataset:read"))],
 )

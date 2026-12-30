@@ -9,7 +9,7 @@ Two halves:
   and the one refusal message shared by an unknown tool and a not-allowed one.
 * **Transport (HTTP).** `POST /api/v1/mcp` (and its bare `POST /mcp` alias)
   through the real app: anonymous is open in `warn` *and* `enforce`, the tool
-  set is derived from the presented key (anon 8 / member 31 / admin 42), a
+  set is derived from the presented key and narrowed by its granted scopes, a
   client-supplied `scope` is ignored, and both routes are declared public
   routes on the strict anonymous bucket.
 """
@@ -26,7 +26,7 @@ import pytest
 from fastapi.testclient import TestClient
 from test_agent_tools import _SEED_SQL
 
-from zolai.agent.tools.registry import allow_list
+from zolai.agent.tools.registry import allow_list, allow_list_for_record
 from zolai.agent.tools.types import ToolCall, ToolErrorCode, ToolResult
 from zolai.api import auth, rbac
 from zolai.api.auth_middleware import reset_rate_limiter
@@ -168,15 +168,13 @@ class TestProtocolHandshake:
 
 
 class TestToolsList:
-    @pytest.mark.parametrize(
-        ("scope", "count"), [("public", 8), ("member", 31), ("admin", 42)]
-    )
-    def test_tool_count_per_scope(self, scope: str, count: int) -> None:
+    @pytest.mark.parametrize("scope", ["public", "member", "admin"])
+    def test_tool_count_per_scope(self, scope: str) -> None:
         response, _ = _dispatch(
             {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, allow=allow_list(scope)
         )
         tools = response["result"]["tools"]
-        assert len(tools) == count
+        assert len(tools) == min(len(allow_list(scope)), proto.TOOLS_PAGE_SIZE)
         assert all({"name", "title", "description", "inputSchema"} <= set(t) for t in tools)
 
     def test_admin_tools_are_absent_from_an_anonymous_list(self) -> None:
@@ -209,12 +207,12 @@ class TestToolsList:
 class TestToolsPagination:
     """Cursor pagination: absent on a one-page surface, correct when it applies."""
 
-    def test_a_one_page_surface_has_no_next_cursor(self) -> None:
+    def test_default_page_size_sets_a_cursor_when_the_surface_is_larger(self) -> None:
         response, _ = _dispatch(
             {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, allow=allow_list("admin")
         )
-        assert "nextCursor" not in response["result"]
-        assert len(response["result"]["tools"]) == 42
+        assert response["result"]["nextCursor"]
+        assert len(response["result"]["tools"]) == proto.TOOLS_PAGE_SIZE
 
     def test_cursor_round_trip(self) -> None:
         assert proto.decode_cursor(proto.encode_cursor(25)) == 25
@@ -560,20 +558,20 @@ class TestMcpHttpSurface:
         resp = client.post("/api/v1/mcp", json=_tools_list())
         assert resp.status_code == 200
         tools = resp.json()["result"]["tools"]
-        assert len(tools) == 8
+        assert len(tools) == len(allow_list("public"))
         assert {t["name"] for t in tools} == set(allow_list("public"))
 
     def test_member_lists_its_scope(self, client, auth_db, member_key) -> None:
         resp = client.post("/api/v1/mcp", json=_tools_list(), headers=_headers(member_key))
         tools = resp.json()["result"]["tools"]
-        assert len(tools) == 31
-        assert {t["name"] for t in tools} == set(allow_list("member"))
+        assert len(tools) == len(allow_list_for_record(member_key))
+        assert {t["name"] for t in tools} == set(allow_list_for_record(member_key))
 
     def test_admin_lists_its_scope(self, client, auth_db, admin_key) -> None:
         resp = client.post("/api/v1/mcp", json=_tools_list(), headers=_headers(admin_key))
         tools = resp.json()["result"]["tools"]
-        assert len(tools) == 42
-        assert {t["name"] for t in tools} == set(allow_list("admin"))
+        assert len(tools) == min(len(allow_list_for_record(admin_key)), proto.TOOLS_PAGE_SIZE)
+        assert {t["name"] for t in tools} <= set(allow_list_for_record(admin_key))
 
     def test_anonymous_cannot_reach_an_admin_tool(self, client, auth_db) -> None:
         resp = client.post("/api/v1/mcp", json=_tools_call("provider_status"))
@@ -638,7 +636,7 @@ class TestMcpHttpSurface:
         assert resp.status_code == 200
         body = resp.json()
         assert [item["id"] for item in body] == [1, 9]
-        assert len(body[1]["result"]["tools"]) == 8
+        assert len(body[1]["result"]["tools"]) == len(allow_list("public"))
 
     def test_malformed_json_is_a_400_with_a_jsonrpc_error(self, client, auth_db) -> None:
         resp = client.post(
@@ -700,7 +698,7 @@ class TestMcpRootAlias:
         resp = client.post("/mcp", json=_tools_list())
         assert resp.status_code == 200, resp.text
         tools = resp.json()["result"]["tools"]
-        assert len(tools) == 8
+        assert len(tools) == len(allow_list("public"))
         assert {t["name"] for t in tools} == set(allow_list("public"))
 
     def test_a_presented_key_widens_the_bare_path_tool_set(
@@ -710,8 +708,8 @@ class TestMcpRootAlias:
         resp = client.post("/mcp", json=_tools_list(), headers=_headers(member_key))
         assert resp.status_code == 200, resp.text
         tools = resp.json()["result"]["tools"]
-        assert len(tools) == 31
-        assert {t["name"] for t in tools} == set(allow_list("member"))
+        assert len(tools) == len(allow_list_for_record(member_key))
+        assert {t["name"] for t in tools} == set(allow_list_for_record(member_key))
 
     def test_anonymous_handshake_over_the_bare_path(self, client, auth_db) -> None:
         resp = client.post("/mcp", json=_initialize())
@@ -767,7 +765,7 @@ class TestTransportNegotiation:
         (frame,) = self._frames(resp.text)
         payload = json.loads(frame)
         assert payload["id"] == 2
-        assert len(payload["result"]["tools"]) == 8
+        assert len(payload["result"]["tools"]) == len(allow_list("public"))
 
     def test_the_media_type_is_matched_case_insensitively(self, client, auth_db) -> None:
         resp = client.post(
@@ -801,7 +799,7 @@ class TestTransportNegotiation:
         (frame,) = self._frames(resp.text)
         payload = json.loads(frame)
         assert [item["id"] for item in payload] == [1, 9]
-        assert len(payload[1]["result"]["tools"]) == 8
+        assert len(payload[1]["result"]["tools"]) == len(allow_list("public"))
 
     def test_a_notification_over_sse_stays_202_with_no_body(self, client, auth_db) -> None:
         resp = client.post(

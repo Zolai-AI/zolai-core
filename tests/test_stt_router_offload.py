@@ -24,7 +24,6 @@ from zolai.api import stt_router, tts_backend
 
 @pytest.fixture()
 def application(monkeypatch: pytest.MonkeyPatch) -> FastAPI:
-    monkeypatch.setattr(stt_router, "STT_SERVICE_AVAILABLE", True)
     app = FastAPI()
     app.include_router(stt_router.router)
 
@@ -287,7 +286,7 @@ async def test_blocked_transcription_does_not_block_heartbeat(
 
 
 def test_disabled_service_shape_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(stt_router, "STT_SERVICE_AVAILABLE", False)
+    monkeypatch.setattr(stt_router, "get_stt_backend", lambda: None)
     app = FastAPI()
     app.include_router(stt_router.router)
 
@@ -299,10 +298,7 @@ def test_disabled_service_shape_is_unchanged(monkeypatch: pytest.MonkeyPatch) ->
         "language": "en",
         "confidence": None,
         "service_available": False,
-        "note": (
-            "STT service not yet wired. Deploy zolai-stt and set "
-            "STT_SERVICE_AVAILABLE=True to enable transcription."
-        ),
+        "note": "STT service is unavailable on this runtime.",
         "audio_url": None,
     }
 
@@ -316,7 +312,7 @@ def test_unsupported_language_shape_is_unchanged(application: FastAPI) -> None:
     }
 
 
-def test_missing_backend_keeps_success_shape(
+def test_missing_backend_reports_unavailable(
     application: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(sys.modules, "zolai_stt", None)
@@ -328,8 +324,8 @@ def test_missing_backend_keeps_success_shape(
         "text": "",
         "language": "ctd",
         "confidence": None,
-        "service_available": True,
-        "note": None,
+        "service_available": False,
+        "note": "STT service is unavailable on this runtime.",
         "audio_url": None,
     }
 

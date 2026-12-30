@@ -107,8 +107,9 @@ def _check_zvs_headword(zolai: str) -> tuple[bool, list[str]]:
     from ..zvs import validate
 
     report = validate(zolai, source="api:dictionary")
-    return bool(report.get("is_compliant", False)), [
-        f"{v[0]} → {v[1]}" for v in report.get("violations", [])
+    return report.is_valid, [
+        f"{violation.forbidden} → {violation.preferred or violation.message}"
+        for violation in report.violations
     ]
 
 
@@ -138,30 +139,21 @@ def dictionary_search(
         metadata = MetaData()
         table = Table("dictionary", metadata, autoload_with=mgr.engine)
 
-        # Count query
-        count_stmt = select(func.count()).select_from(table)
-        if dir in ("zo-en", "both"):
-            count_stmt = count_stmt.where(table.c.zolai.ilike(f"%{q}%"))
-        if dir in ("en-zo", "both"):
-            if dir == "both":
-                count_stmt = count_stmt.where(
-                    or_(table.c.zolai.ilike(f"%{q}%"), table.c.english_clean.ilike(f"%{q}%"))
-                )
-            else:
-                count_stmt = count_stmt.where(table.c.english_clean.ilike(f"%{q}%"))
-        total = conn.execute(count_stmt).scalar_one()
+        zolai_match = table.c.zolai.ilike(f"%{q}%")
+        english_match = table.c.english_clean.ilike(f"%{q}%")
+        predicate = (
+            zolai_match
+            if dir == "zo-en"
+            else english_match
+            if dir == "en-zo"
+            else or_(zolai_match, english_match)
+        )
+        total = conn.execute(
+            select(func.count()).select_from(table).where(predicate)
+        ).scalar_one()
 
-        # Data query
-        stmt = select(table)
-        if dir in ("zo-en", "both"):
-            stmt = stmt.where(table.c.zolai.ilike(f"%{q}%"))
-        if dir in ("en-zo", "both"):
-            if dir == "both":
-                stmt = stmt.where(
-                    or_(table.c.zolai.ilike(f"%{q}%"), table.c.english_clean.ilike(f"%{q}%"))
-                )
-            else:
-                stmt = stmt.where(table.c.english_clean.ilike(f"%{q}%"))
+        # Count and data deliberately share the exact same predicate.
+        stmt = select(table).where(predicate)
         stmt = stmt.offset(offset).limit(limit)
         rows = conn.execute(stmt).fetchall()
 

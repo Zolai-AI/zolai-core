@@ -49,6 +49,7 @@ from ..api.mcp_router import root_router as mcp_root_router
 from ..api.mcp_router import router as mcp_router
 from ..api.metrics_router import router as metrics_router
 from ..api.oauth_router import router as oauth_router
+from ..api.pos_router import router as pos_router
 from ..api.providers_router import router as providers_router
 from ..api.rag_router import router as rag_router
 from ..api.rbac import auth_router as auth_info_router
@@ -625,6 +626,7 @@ def create_app() -> FastAPI:
     app.include_router(sentences_router)
     app.include_router(gemini_router)
     app.include_router(admin_router)
+    app.include_router(pos_router)
     app.include_router(contributions_router)
     app.include_router(learning_agents_router)
     # Learning tools — consensus / metrics / corpus / finetuning plus the

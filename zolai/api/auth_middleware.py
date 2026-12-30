@@ -8,11 +8,11 @@ buffered.  Behaviour:
   stay public merely because no one ever listed it.  Anonymous callers reach the
   rest exactly where ``rbac`` declares them public
   (:func:`zolai.api.rbac.is_public_path`).
-- Mode ``warn`` (default) dual-accepts: a missing/invalid key is logged
-  (rate limited) and the request continues unauthenticated.  Mode ``enforce``
-  answers **401**.  Mode ``off`` bypasses entirely (rollback).
-- **Public paths never 401** (:func:`zolai.api.rbac.is_public_path` — the same
-  table ``require_scope`` reads).  An anonymous caller on a public path is
+- Mode ``warn`` (default) dual-accepts missing credentials on protected routes.
+  Mode ``enforce`` answers **401**. Mode ``off`` bypasses entirely (rollback).
+- **Credential-free public paths never 401** (:func:`zolai.api.rbac.is_public_path`
+  — the same table ``require_scope`` reads). A presented invalid credential is
+  rejected instead of silently downgrading identity. An anonymous caller is
   rate limited per **IP** instead: ``ZOLAI_PUBLIC_RATE_LIMIT_RPM`` (default
   120/min), with ``POST /api/v1/assistant/chat`` on the stricter
   ``ZOLAI_PUBLIC_CHAT_RATE_LIMIT_RPM`` bucket (default 10/min) → **429**.
@@ -557,10 +557,20 @@ class ApiKeyMiddleware:
             # open in warn *and* enforce — rate limited per IP, never 401.
             if is_public_path(scope.get("method"), path):
                 if token:
-                    # An *invalid* key was still worth logging (rate limited).
                     auth.log_auth_failure(
                         "invalid_key", path, token[: auth.PREFIX_LEN]
                     )
+                    await _send_json(
+                        send,
+                        401,
+                        {
+                            "detail": {
+                                "error": "unauthorized",
+                                "reason": "invalid_api_key",
+                            }
+                        },
+                    )
+                    return
                 chat = is_public_chat_path(scope.get("method"), path)
                 capacity = public_chat_rate_limit_rpm() if chat else public_rate_limit_rpm()
                 bucket = f"anon:{client_ip(scope)}" + (":chat" if chat else "")
@@ -583,23 +593,6 @@ class ApiKeyMiddleware:
                         + [(b"retry-after", str(retry_after).encode("ascii"))],
                     )
                     return
-                if token:
-                    # Issue #14: a credential presented to a public route is
-                    # still resolved best-effort so the handler can tell *who*
-                    # is asking. Public semantics are unchanged — an
-                    # unresolvable token stays anonymous, never a 401.
-                    record = await run_in_threadpool(auth.resolve_key, token)
-                    if record is None:
-                        record = await run_in_threadpool(self._resolve_session, token)
-                    if record is None:
-                        record = await run_in_threadpool(self._resolve_oauth, token)
-                    if record is not None:
-                        scope.setdefault("state", {})["api_key"] = {
-                            "id": record.get("id"),
-                            "name": record.get("name"),
-                            "key_prefix": record.get("key_prefix"),
-                            "scopes": record.get("scopes") or [],
-                        }
                 await self.app(scope, receive, send)
                 return
 

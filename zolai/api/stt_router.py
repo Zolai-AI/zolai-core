@@ -21,8 +21,9 @@ import logging
 import os
 import tempfile
 import wave
+from collections.abc import Callable
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -37,9 +38,21 @@ router = APIRouter(prefix="/api/v1/stt", tags=["stt"])
 #: Languages STT can transcribe — aligned with TTS supported languages.
 SUPPORTED_LANGUAGES = ["ctd", "en", "my"]
 
-#: Whether an external STT service is reachable. Set to True when zolai-stt
-#: is wired up; False means transcribe returns a graceful not-available reply.
-STT_SERVICE_AVAILABLE = False
+STTBackend = Callable[..., Any]
+
+
+def get_stt_backend() -> STTBackend | None:
+    """Resolve the optional backend without installing or downloading anything.
+
+    This function is also the injection seam for deployments and tests. Runtime
+    readiness is the presence of a callable backend, rather than a configuration
+    flag that can claim readiness while the package is missing.
+    """
+    try:
+        from zolai_stt import transcribe  # type: ignore
+    except ImportError:
+        return None
+    return transcribe if callable(transcribe) else None
 
 
 class Language(BaseModel):
@@ -138,7 +151,7 @@ def stt_languages() -> LanguagesResponse:
             Language(code="my", name="Myanmar"),
         ],
         total=len(SUPPORTED_LANGUAGES),
-        service_available=STT_SERVICE_AVAILABLE,
+        service_available=get_stt_backend() is not None,
     )
 
 
@@ -165,7 +178,8 @@ async def stt_transcribe(
             detail=f"Unsupported language '{language}'. Supported: {SUPPORTED_LANGUAGES}",
         )
 
-    if not STT_SERVICE_AVAILABLE:
+    backend = get_stt_backend()
+    if backend is None:
         # Read the audio just to validate it was sent, but don't transcribe.
         _ = await audio.read()
         return TranscribeResponse(
@@ -173,21 +187,14 @@ async def stt_transcribe(
             language=language,
             confidence=None,
             service_available=False,
-            note=(
-                "STT service not yet wired. Deploy zolai-stt and set "
-                "STT_SERVICE_AVAILABLE=True to enable transcription."
-            ),
+            note="STT service is unavailable on this runtime.",
             audio_url=None,
         )
 
     # When wired, delegate to zolai-stt here.
     text = ""
     try:
-        from zolai_stt import transcribe as stt_transcribe_fn  # type: ignore
-
-        text = await run_in_threadpool(stt_transcribe_fn, audio.file, language=language) or ""
-    except ImportError:
-        pass
+        text = await run_in_threadpool(backend, audio.file, language=language) or ""
     except Exception as exc:
         raise internal_http_error(
             exc,
