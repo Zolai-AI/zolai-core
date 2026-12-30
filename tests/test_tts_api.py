@@ -8,7 +8,7 @@ Covers the signed-off BUILD contract:
   ``data_audit_log``;
 - ``GET /api/v1/tts/*``: anon **401** under enforce · member **200** · unknown
   ``voice_key`` **404** · unreachable DB **503** · plain JSON scalars only
-  (no internal enums) · no write/publish route exists;
+  (no internal enums) · synthesis is the sole write route · no publish route exists;
 - ``legal_status != 'verified'`` reports ``publishable: false`` (gate blocked).
 """
 
@@ -28,9 +28,11 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
 
-from zolai.api import auth, tts_router as synthesis_api
+from zolai.api import auth
 from zolai.api import tts as tts_api
+from zolai.api import tts_router as synthesis_api
 from zolai.api.rbac import classify_route
 from zolai.api.server import create_app
 from zolai.data.database import DatabaseManager
@@ -256,13 +258,12 @@ class TestTtsMigration:
     def test_generation_references_voice(self, tmp_db: DatabaseManager) -> None:
         create_tts_tables(tmp_db)
         with tmp_db.engine.connect() as conn:
-            fks = conn.execute(
-                text("PRAGMA foreign_key_list(tts_generations)")
-            ).fetchall()
-        assert any(
-            r._mapping["table"] == "tts_voices" and r._mapping["from"] == "voice_id"
-            for r in fks
-        )
+            with pytest.raises(IntegrityError, match="FOREIGN KEY constraint failed"):
+                conn.execute(text(
+                    "INSERT INTO tts_generations "
+                    "(voice_id, batch_id, input_sha256, model) "
+                    "VALUES (999, 'orphan', 'orphan', 'test')"
+                ))
 
     def test_second_run_skips_without_rebuilding(self, tmp_db: DatabaseManager) -> None:
         first = create_tts_tables(tmp_db)
@@ -512,9 +513,9 @@ class TestPlainScalarsAndReadOnly:
             assert resp.status_code == 200, (path, resp.text[:200])
             check(resp.json())
 
-    def test_no_write_routes_exposed(self, tts_client: TestClient, auth_db,
-                                     monkeypatch) -> None:
-        """Read-only surface: no POST/PUT/PATCH/DELETE, no publish route."""
+    def test_synthesis_is_only_write_route(self, tts_client: TestClient, auth_db,
+                                           monkeypatch) -> None:
+        """The public synthesis API is POST; registry and logs stay read-only."""
         monkeypatch.setenv("ZOLAI_API_AUTH", "enforce")
         headers = _member_headers(auth_db)
         spec = tts_client.app.openapi()
@@ -523,7 +524,8 @@ class TestPlainScalarsAndReadOnly:
         assert tts_paths, "expected /api/v1/tts routes"
         for path, ops in tts_paths.items():
             methods = {m.upper() for m in ops}
-            assert methods <= {"GET"}, (path, methods)
+            expected = {"POST"} if path == "/api/v1/tts/synthesize" else {"GET"}
+            assert methods == expected, (path, methods)
         # And a probe of the obvious publish verb answers method-not-allowed/404.
         for method in ("post", "put", "delete"):
             resp = getattr(tts_client, method)(

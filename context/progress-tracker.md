@@ -8,6 +8,10 @@
 - Added focused cache, reuse, concurrency, failure, WAV, and IPA non-persistence
   regressions. Recorded read-only IPA coverage and the existing `zii` row in
   `reports/ipa-coverage.md`; no canonical database rows were changed.
+- Remediation replaced a brittle SQLite foreign-key reflection assertion with
+  an orphan-insert enforcement check and narrowed the route-policy regression
+  to preserve the existing public synthesis POST while keeping registry, log,
+  and publish surfaces read-only.
 
 **Last reviewed:** 2026-12-21 (Zolai Agent Learning Loop cycle complete)
 
