@@ -1,4 +1,22 @@
 # Progress Tracker
+## 2026-12-30 (H-017 safe Core P0 contracts)
+
+- Split semantic retrieval onto `POST /api/v1/retrieval/search` while retaining
+  the lexical GET/POST `/api/v1/search` contracts, and added a full-application
+  duplicate route regression.
+- Corrected bidirectional dictionary searches to share one Zolai-or-English
+  predicate for count and data. Added anonymous read-only POS and truthful,
+  injectable STT readiness without backend installation or downloads.
+- Typed and allowlisted admin dictionary patches with empty/unknown-field and
+  ZVS guards while retaining transactional audit writes. Provider failures now
+  expose stable symbolic codes rather than exception messages.
+- Restored one anonymous read-only tool baseline for both `PUBLIC_TOOLS` and
+  `ANONYMOUS_TOOLS`; MCP discovery and calls now use the role-and-scope-narrowed
+  `allow_list_for_record` result. Existing member/admin tiers and aliases remain
+  available.
+- All database tests use temporary SQLite stores. No canonical data, dependency,
+  deployment, external STT service, or linguistic fact was changed.
+
 ## 2026-12-30 (STT speak-back cache failure-path coverage)
 
 - Added permanent regressions proving corrupt speak-back cache entries are
