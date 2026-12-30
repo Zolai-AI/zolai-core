@@ -19,7 +19,6 @@ import torch
 from transformers import AutoProcessor
 from transformers.models.vits.modeling_vits import VitsModel
 
-
 CONFIGURED_MMS_MODELS = frozenset(
     {
         "facebook/mms-tts-ctd",
