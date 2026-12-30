@@ -11,11 +11,14 @@
   thread-ID-derived scheme then collides on one source path and fails, while
   exclusive per-write files let both writers complete. The test also proves
   the shared final WAV remains readable and no temporary artifact remains.
+- Hardened the regression's parent cleanup for startup, timeout, pipe-read, and
+  assertion failures: every started child receives bounded join, terminate,
+  and kill handling as needed, and every parent-held pipe endpoint is closed.
 - Evidence: `tests/test_tts_api.py` passes 24 tests; Ruff passes on both touched
-  Python files; `scripts/audit_db_layers.py` passes. The synchronized regression
-  fails against `9a75198^` in an isolated `/tmp/opencode` archive with the
-  expected `FileNotFoundError`, passes against `9a75198`, and passed three
-  additional consecutive runs. The repository suite
+  Python files; `scripts/audit_db_layers.py` passes. The cleanup-hardened
+  synchronized regression fails against `9a75198^` in an isolated
+  `/tmp/opencode` archive with the expected `FileNotFoundError`, passes against
+  `9a75198`, and passed three additional consecutive runs. The repository suite
   reached 4,408 passed, 23 skipped, 1 xfailed, and 84 pre-existing/unrelated
   failures; the two checks naming `tts_router.py` report unchanged exception-
   envelope and async-route-policy debt outside this cache-write patch. A real

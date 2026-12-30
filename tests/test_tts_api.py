@@ -162,26 +162,62 @@ class TestSynthesisCache:
             )
             for _, sender in pipes
         ]
-        for process in processes:
-            process.start()
-        for _, sender in pipes:
-            sender.close()
-        for process in processes:
-            process.join(timeout=30)
+        started_processes = []
+        try:
+            for process in processes:
+                process.start()
+                started_processes.append(process)
+            for _, sender in pipes:
+                sender.close()
+            for process in started_processes:
+                process.join(timeout=30)
 
-        assert all(receiver.poll(2) for receiver, _ in pipes)
-        outcomes = [receiver.recv() for receiver, _ in pipes]
-        assert all(process.exitcode == 0 for process in processes)
-        assert all(outcome[0] == "ok" for outcome in outcomes), outcomes
-        assert all(outcome[1] > 0 for outcome in outcomes)
-        replaced_sources = [Path(outcome[2]) for outcome in outcomes]
-        assert len(set(replaced_sources)) == 2
-        assert all(path.parent == tmp_path for path in replaced_sources)
-        assert destination.stat().st_size > 0
-        with wave.open(str(destination), "rb") as wav:
-            assert wav.getnframes() == 160
-            assert wav.getframerate() == 16_000
-        assert list(tmp_path.glob(".*.tmp")) == []
+            assert all(receiver.poll(2) for receiver, _ in pipes)
+            outcomes = [receiver.recv() for receiver, _ in pipes]
+            assert all(process.exitcode == 0 for process in started_processes)
+            assert all(outcome[0] == "ok" for outcome in outcomes), outcomes
+            assert all(outcome[1] > 0 for outcome in outcomes)
+            replaced_sources = [Path(outcome[2]) for outcome in outcomes]
+            assert len(set(replaced_sources)) == 2
+            assert all(path.parent == tmp_path for path in replaced_sources)
+            assert destination.stat().st_size > 0
+            with wave.open(str(destination), "rb") as wav:
+                assert wav.getnframes() == 160
+                assert wav.getframerate() == 16_000
+            assert list(tmp_path.glob(".*.tmp")) == []
+        finally:
+            for process in started_processes:
+                if process.is_alive():
+                    try:
+                        process.terminate()
+                    except (OSError, ValueError):
+                        pass
+                    process.join(timeout=5)
+                if process.is_alive():
+                    try:
+                        process.kill()
+                    except (OSError, ValueError):
+                        pass
+                    process.join(timeout=5)
+
+            live_processes = [
+                process.name for process in started_processes if process.is_alive()
+            ]
+            for receiver, sender in pipes:
+                for connection in (receiver, sender):
+                    try:
+                        connection.close()
+                    except OSError:
+                        pass
+            for process in started_processes:
+                if not process.is_alive():
+                    try:
+                        process.close()
+                    except (OSError, ValueError):
+                        pass
+            assert not live_processes, (
+                f"cache-writer processes survived cleanup: {live_processes}"
+            )
 
     def test_failure_leaves_no_valid_cache(self, tmp_path, monkeypatch) -> None:
         monkeypatch.setattr(synthesis_api, "TTS_AUDIO_DIR", tmp_path)
