@@ -146,7 +146,7 @@ def test_corpus_analysis_keeps_the_register_key(
     _stub(
         monkeypatch,
         "zolai.foundation.corpus",
-        get_corpus_analyzer=lambda: types.SimpleNamespace(analyze=lambda t: result),
+        get_corpus_analyzer=lambda: types.SimpleNamespace(analyze=lambda t, **kwargs: result),
     )
     body = client.post("/api/v1/foundation/analyze/corpus", json={"text": "a b"}).json()
     assert body["register"] == "common"

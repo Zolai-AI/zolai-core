@@ -283,7 +283,7 @@ def _install_stubs(seen: dict[str, dict[str, Any]]) -> dict[str, Any]:
             )
 
     class _Corpus:
-        def analyze(self, text: str) -> _Result:
+        def analyze(self, text: str, **_kwargs: Any) -> _Result:
             seen["/analyze/corpus"] = {"text": text}
             return _Result()
 

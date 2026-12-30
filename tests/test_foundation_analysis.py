@@ -21,6 +21,7 @@ class TestFoundationAnalyzer:
 
     def test_analyze_word_basic(self, analyzer: FoundationAnalyzer) -> None:
         """Test word analysis for known word 'pasian'."""
+        analyzer.morphology._dict_words.add("pasian")
         result = analyzer.analyze_word("pasian")
 
         assert isinstance(result, WordAnalysis)

@@ -135,7 +135,9 @@ class TestBareMessageStillWorks:
         # so issue #14's gate pins it to the rule path (allow_llm=False).
         assert calls == [
             {"message": "pasian", "admin": False, "persist": False,
-             "provider": None, "model": None, "allow_llm": False}
+             "provider": None, "model": None, "allow_llm": False,
+             "system_prompt": None, "vibe": None, "temperature": None,
+             "max_tokens": None}
         ]
 
 

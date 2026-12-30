@@ -189,7 +189,7 @@ def connect_ro(db_arg: str) -> sqlite3.Connection:
     if not path.exists():
         raise HarnessError(f"database not found: {path}")
     try:
-        conn = connect(str(path))
+        conn = connect(uri, uri=True)
         pragma(conn, "query_only=ON")
         conn.execute("SELECT 1").fetchone()
     except Exception as exc:

@@ -11,6 +11,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from ..shared.clock import now
+
 
 class BotRole(str, Enum):
     """User roles in the bot"""
@@ -53,8 +55,8 @@ class BotUser(BaseModel):
     language_code: Optional[str] = None
     role: BotRole = BotRole.USER
     is_blocked: bool = False
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    last_active: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=now)
+    last_active: datetime = Field(default_factory=now)
     metadata: dict = Field(default_factory=dict)
 
 
@@ -64,8 +66,8 @@ class BotSession(BaseModel):
     chat_id: int
     state: str = "idle"
     context: dict = Field(default_factory=dict)
-    started_at: datetime = Field(default_factory=datetime.utcnow)
-    last_message_at: datetime = Field(default_factory=datetime.utcnow)
+    started_at: datetime = Field(default_factory=now)
+    last_message_at: datetime = Field(default_factory=now)
     message_count: int = 0
 
 

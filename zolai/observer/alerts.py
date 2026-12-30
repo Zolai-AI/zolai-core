@@ -10,6 +10,8 @@ from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
+from ..shared.clock import now, stamp
+
 if TYPE_CHECKING:
     import httpx
 
@@ -47,7 +49,7 @@ class Alert:
     severity: AlertSeverity
     message: str
     status: AlertStatus = AlertStatus.FIRING
-    started_at: datetime = field(default_factory=datetime.utcnow)
+    started_at: datetime = field(default_factory=now)
     acknowledged_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None
     labels: dict = field(default_factory=dict)
@@ -115,7 +117,7 @@ class AlertManager:
         if fingerprint in self.active_alerts:
             alert = self.active_alerts[fingerprint]
             alert.status = AlertStatus.RESOLVED
-            alert.resolved_at = datetime.utcnow()
+            alert.resolved_at = now()
             del self.active_alerts[fingerprint]
             await self._send_notification(alert, resolved=True)
             logger.info(f"ALERT RESOLVED: {alert.rule_name}")
@@ -129,7 +131,7 @@ class AlertManager:
                 "severity": alert.severity.value,
                 "message": alert.message,
                 "status": "resolved" if resolved else "firing",
-                "timestamp": datetime.utcnow().isoformat()
+                "timestamp": stamp()
             })
         except Exception as e:
             logger.error(f"Failed to send notification: {e}")

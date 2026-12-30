@@ -1851,15 +1851,16 @@ def create_app() -> FastAPI:
         return {"results": results, "count": len(results)}
 
     # === Static File Serving (last route - catch-all) ===
-    @app.websocket("/")
-    async def studio_hmr_root(websocket: WebSocket):
-        """Vite HMR websocket on the API serve port (local one-port dev only)."""
-        await proxy_studio_websocket(websocket)
+    if studio_dev_enabled():
+        @app.websocket("/")
+        async def studio_hmr_root(websocket: WebSocket):
+            """Vite HMR websocket on the API serve port (local one-port dev only)."""
+            await proxy_studio_websocket(websocket)
 
-    @app.websocket("/{path:path}")
-    async def studio_hmr_path(websocket: WebSocket, path: str):
-        """Vite HMR websocket for nested paths (local one-port dev only)."""
-        await proxy_studio_websocket(websocket)
+        @app.websocket("/{path:path}")
+        async def studio_hmr_path(websocket: WebSocket, path: str):
+            """Vite HMR websocket for nested paths (local one-port dev only)."""
+            await proxy_studio_websocket(websocket)
 
     @app.get("/{path:path}", include_in_schema=False)
     async def serve_static(path: str, request: Request):

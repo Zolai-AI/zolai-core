@@ -514,7 +514,7 @@ class TestPublicCatalog:
         resp = client.get("/api/v1/providers")
         assert resp.status_code == 200, resp.text
         payload = resp.json()
-        assert payload["count"] == 7
+        assert payload["count"] == len(catalog.AI_PROVIDER_CATALOG)
         for item in payload["items"]:
             assert set(item) == {"catalog_id", "name", "adapter", "models", "selected_model"}
         assert "api_key_ref" not in resp.text
@@ -526,7 +526,7 @@ class TestPublicCatalog:
         resp = client.get("/api/v1/providers")
         assert resp.status_code == 200
         payload = resp.json()
-        assert payload["count"] == 6
+        assert payload["count"] == len(catalog.AI_PROVIDER_CATALOG) - 1
         ids = [i["catalog_id"] for i in payload["items"]]
         assert "ollama" not in ids
 

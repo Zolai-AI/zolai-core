@@ -116,8 +116,8 @@ def mk_articles_db(path: Path, *, with_dup: bool = True, protected_dup: bool = F
         (3, "zolai-simbu-tan-1", "lesson-1", None, "zolai_simbu", "http://x/1"),
         (4, "zolai-simbu-tan-2", "lesson-2", None, "zolai_simbu", "http://x/2"),
         # protected legacy
-        (5, "legacy-a", "old-a", None, "zolai", None),
-        (6, "legacy-b", "old-b", None, "zolai", None),
+        (5, "legacy-a", "old-a", None, "ctd", None),
+        (6, "legacy-b", "old-b", None, "ctd", None),
     ]
     for rid, title, content, sf, lang, link in rows:
         con.execute(
@@ -279,7 +279,7 @@ def _scale_expected(db: Path) -> dict:
             news = con.execute("SELECT COUNT(*) FROM articles WHERE source_file='zomidaily'").fetchone()[0]
             lessons = con.execute("SELECT COUNT(*) FROM articles WHERE language='zolai_simbu'").fetchone()[0]
             legacy = con.execute(
-                "SELECT COUNT(*) FROM articles WHERE source_file IS NULL AND language='zolai'"
+                "SELECT COUNT(*) FROM articles WHERE source_file IS NULL AND language='ctd'"
             ).fetchone()[0]
             dup_groups = con.execute(
                 "SELECT COUNT(*) FROM (SELECT content FROM articles WHERE content IS NOT NULL AND content<>''"
@@ -467,7 +467,7 @@ def test_articles_protected_triple_never_drops(tmp_path):
     con = sqlite3.connect(db)
     assert con.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 6  # nothing dropped
     assert any("protected" in s for s in rep.skipped)
-    legacy = con.execute("SELECT COUNT(*) FROM articles WHERE source_file IS NULL AND language='zolai'").fetchone()[0]
+    legacy = con.execute("SELECT COUNT(*) FROM articles WHERE source_file IS NULL AND language='ctd'").fetchone()[0]
     assert legacy == 2
     con.close()
 

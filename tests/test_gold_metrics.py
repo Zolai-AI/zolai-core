@@ -5,6 +5,9 @@ import json
 import tempfile
 from pathlib import Path
 
+import pytest
+
+from eval import gold_metrics as gold_metrics_module
 from eval.gold_metrics import (
     EvaluationReport,
     MetricResult,
@@ -16,6 +19,17 @@ from eval.gold_metrics import (
     load_gold_words,
     run_gold_evaluation,
 )
+
+
+@pytest.fixture
+def gold_data() -> None:
+    missing = [
+        gold_metrics_module.GOLD_DIR / name
+        for name in ("words.jsonl", "sentences.jsonl", "paragraphs.jsonl")
+        if not (gold_metrics_module.GOLD_DIR / name).is_file()
+    ]
+    if missing:
+        pytest.skip(f"optional gold evaluation fixtures are unavailable: {missing}")
 
 
 class TestMetricResult:
@@ -67,19 +81,19 @@ class TestEvaluationReport:
 class TestGoldDataLoading:
     """Test gold data loading."""
 
-    def test_load_gold_words(self) -> None:
+    def test_load_gold_words(self, gold_data) -> None:
         """Test loading gold words."""
         gold = load_gold_words()
         assert len(gold) >= 10
         assert all("word" in item for item in gold)
 
-    def test_load_gold_sentences(self) -> None:
+    def test_load_gold_sentences(self, gold_data) -> None:
         """Test loading gold sentences."""
         gold = load_gold_sentences()
         assert len(gold) >= 10
         assert all("sentence" in item for item in gold)
 
-    def test_load_gold_paragraphs(self) -> None:
+    def test_load_gold_paragraphs(self, gold_data) -> None:
         """Test loading gold paragraphs."""
         gold = load_gold_paragraphs()
         assert len(gold) >= 3
@@ -89,7 +103,7 @@ class TestGoldDataLoading:
 class TestGoldEvaluation:
     """Test gold evaluation functions (integration)."""
 
-    def test_evaluate_words_runs(self) -> None:
+    def test_evaluate_words_runs(self, gold_data) -> None:
         """Test word evaluation runs without error."""
         from zolai.foundation import get_foundation_analyzer
         analyzer = get_foundation_analyzer(syllable_mode="rule")
@@ -97,7 +111,7 @@ class TestGoldEvaluation:
         assert len(metrics) > 0
         assert all(isinstance(m, MetricResult) for m in metrics.values())
 
-    def test_evaluate_sentences_runs(self) -> None:
+    def test_evaluate_sentences_runs(self, gold_data) -> None:
         """Test sentence evaluation runs without error."""
         from zolai.foundation import get_foundation_analyzer
         analyzer = get_foundation_analyzer(syllable_mode="rule")
@@ -105,7 +119,7 @@ class TestGoldEvaluation:
         assert len(metrics) > 0
         assert all(isinstance(m, MetricResult) for m in metrics.values())
 
-    def test_evaluate_paragraphs_runs(self) -> None:
+    def test_evaluate_paragraphs_runs(self, gold_data) -> None:
         """Test paragraph evaluation runs without error."""
         from zolai.foundation import get_foundation_analyzer
         analyzer = get_foundation_analyzer(syllable_mode="rule")

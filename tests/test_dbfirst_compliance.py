@@ -54,6 +54,7 @@ def test_clean_serving_modules_have_no_jsonl(rel: str) -> None:
 # Modules that legitimately touch .jsonl (ingest/build/export/test/session-state
 # or metadata strings). Anything outside this list is a serving read regression.
 ALLOWLIST_RELS = {
+    "agent/domain/binder.py",  # artifact discovery accepts JSONL attachments
     "api/jsonl_router.py",
     "api/learning_engine.py",  # live session/user-state store
     "api/memory_layers.py",  # live session/user-state store

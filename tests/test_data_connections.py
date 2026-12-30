@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from zolai.api.rag_context_v2 import ZolaiRAGContextV2
@@ -10,6 +12,11 @@ from zolai.learning.sentence_validator import SentenceValidator
 from zolai.learning.word_attestation import WordAttestation
 
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
+
+
+def _require_asset(path: Path) -> None:
+    if not path.exists():
+        pytest.skip(f"optional shared-data asset is unavailable: {path}")
 
 MODULES = [
     str(Path(__file__).parent.parent / "zolai" / "learning" / "context_validator.py"),
@@ -50,6 +57,7 @@ def test_all_modules_ruff():
 def test_parallel_corpus_exists():
     """parallel_corpus_v1.jsonl exists and has data."""
     path = DATA_DIR / "bible" / "parallel_corpus_v1.jsonl"
+    _require_asset(path)
     assert path.exists(), f"Missing: {path}"
     with open(path, "r", encoding="utf-8") as f:
         first_line = f.readline()
@@ -59,6 +67,7 @@ def test_parallel_corpus_exists():
 def test_dictionary_exists():
     """dict_zo_en_master_v1.jsonl exists and has data."""
     path = DATA_DIR / "dictionary" / "processed" / "dict_zo_en_master_v1.jsonl"
+    _require_asset(path)
     assert path.exists(), f"Missing: {path}"
     with open(path, "r", encoding="utf-8") as f:
         first_line = f.readline()
@@ -68,6 +77,7 @@ def test_dictionary_exists():
 def test_parallel_pairs_exists():
     """zo_en_pairs_combined_v1.jsonl exists."""
     path = DATA_DIR / "parallel" / "zo_en_pairs_combined_v1.jsonl"
+    _require_asset(path)
     assert path.exists(), f"Missing: {path}"
 
 
@@ -85,6 +95,7 @@ def test_parallel_pairs_exists():
 def test__corpus_exists():
     """ corpus files exist."""
     corpus_dir = DATA_DIR / "online" / "zolai-web-corpus"
+    _require_asset(corpus_dir)
     assert corpus_dir.exists(), f"Missing: {corpus_dir}"
     files = list(corpus_dir.glob("zomi_clean_p*.txt"))
     assert len(files) >= 1, f"No zomi_clean_p*.txt files in {corpus_dir}"
@@ -93,6 +104,7 @@ def test__corpus_exists():
 def test__dictionary_exists():
     """ dictionary exists."""
     path = DATA_DIR / "online" / "zolai-extra-dictionary" / "words.json"
+    _require_asset(path)
     assert path.exists(), f"Missing: {path}"
 
 

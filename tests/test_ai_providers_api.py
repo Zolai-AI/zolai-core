@@ -88,18 +88,18 @@ def _headers(key: dict) -> dict[str, str]:
 
 
 class TestCatalogSeed:
-    def test_seven_rows_including_brain(self, provider_db) -> None:
+    def test_all_catalog_rows_including_brain(self, provider_db) -> None:
         rows = settings.list_provider_rows(provider_db)
         ids = [r["catalog_id"] for r in rows]
-        assert len(ids) == 7
+        assert len(ids) == len(catalog.AI_PROVIDER_CATALOG)
         assert ids == sorted(ids)
         assert catalog.BRAIN_CATALOG_ID in ids
 
     def test_seed_is_idempotent(self, provider_db) -> None:
         again = catalog.seed_catalog(provider_db)
         assert again["created"] == []
-        assert len(again["skipped"]) == 7
-        assert len(settings.list_provider_rows(provider_db)) == 7
+        assert len(again["skipped"]) == len(catalog.AI_PROVIDER_CATALOG)
+        assert len(settings.list_provider_rows(provider_db)) == len(catalog.AI_PROVIDER_CATALOG)
 
     def test_seed_never_overwrites_admin_state(self, provider_db) -> None:
         settings.upsert_provider("openai", fields={"name": "Our OpenAI", "enabled": 0})
@@ -433,7 +433,7 @@ class TestAdminAPI:
         response = client.get("/api/v1/admin/ai-providers", headers=_headers(admin_key))
         assert response.status_code == 200
         payload = response.json()
-        assert payload["count"] == 7
+        assert payload["count"] == len(catalog.AI_PROVIDER_CATALOG)
         assert "sk-never-in-a-response" not in response.text
         openai_row = next(i for i in payload["items"] if i["catalog_id"] == "openai")
         assert openai_row["secret"] == {

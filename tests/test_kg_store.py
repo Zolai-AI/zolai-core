@@ -56,7 +56,7 @@ def test_upsert_node_is_idempotent_on_the_iri(store) -> None:
         conn.commit()
         assert first == second
         row = conn.execute("SELECT label, source, COUNT(*) FROM kg_nodes").fetchone()
-        assert row == ("Pathian", module.SOURCE, 1)
+        assert tuple(row) == ("Pathian", module.SOURCE, 1)
 
 
 def test_upsert_edge_is_idempotent_and_resolves_node_ids(store) -> None:

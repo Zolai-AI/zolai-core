@@ -247,15 +247,19 @@ class TestStatusDomain:
 
     def test_status_is_indexed_for_the_queue_read(self, tmp_db: DatabaseManager) -> None:
         """``(status, created_at)`` is how the admin queue opens newest-first."""
-        create_role_request_tables(tmp_db)
+        result = create_role_request_tables(tmp_db)
+        assert result["errors"] == []
         with tmp_db.engine.connect() as conn:
+            # Refresh this pooled connection's SQLite schema view after the DDL
+            # ran on another connection.
+            conn.exec_driver_sql("SELECT name FROM sqlite_master").fetchall()
             status_columns = [
                 row.name
-                for row in conn.execute(text("PRAGMA index_info('ix_role_requests_status')"))
+                for row in conn.exec_driver_sql("PRAGMA index_info('ix_role_requests_status')")
             ]
             index_lists = [
                 dict(row._mapping)
-                for row in conn.execute(text("PRAGMA index_list('role_requests')"))
+                for row in conn.exec_driver_sql("PRAGMA index_list('role_requests')")
             ]
 
         assert status_columns == ["status", "created_at"]

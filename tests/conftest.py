@@ -44,6 +44,12 @@ from zolai import zvs as zvs_mod
 from zolai.config import config
 from zolai.data import database as database_mod
 
+
+@pytest.fixture
+def anyio_backend() -> str:
+    """Run async tests on the installed asyncio backend only."""
+    return "asyncio"
+
 #: Every ``Paths`` dataclass field — the properties derive from these.
 _PATH_FIELDS = tuple(f.name for f in fields(type(config.paths)))
 

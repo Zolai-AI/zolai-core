@@ -192,7 +192,7 @@ def test_circuit_breaker_decorator_sync():
         my_func(5)
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_circuit_breaker_decorator_async():
     """Test circuit breaker decorator on async function."""
     config = CircuitBreakerConfig(failure_threshold=2, enabled=True)

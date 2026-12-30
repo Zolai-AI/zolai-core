@@ -8,14 +8,14 @@ from typing import Optional
 
 # Non-compliant forms mapping (ZVS 2018)
 # - Deprecated Zolai orthography -> modern Zolai
-# - cu/cun are Hakha/Lai dialect forms, not Zolai words; flag and suggest `tua`
+# - Other-dialect forms are not Zolai words; flag them and suggest ZVS forms.
 FORBIDDEN_FORMS = {
     'pathian': 'pasian',
     'ram': 'gam',
     'fapa': 'tapa',
     'bawipa': 'topa',
     'siangpahrang': 'kumpipa',
-    # cu/cun: other-dialect intrusion (not Zolai)
+    # Other-dialect intrusions (not Zolai)
     'cu': 'tua',
     'cun': 'tua',
     'suah': 'suahtakna',
@@ -24,8 +24,7 @@ FORBIDDEN_FORMS = {
 }
 
 # Historical exceptions (allowed in quotes) — old Zolai orthography may appear
-# in scripture/history quotes. cu/cun are NOT Zolai historical forms; they are
-# other-dialect intrusions and must not be exempted.
+# in scripture/history quotes. Other-dialect forms must not be exempted.
 HISTORICAL_EXCEPTIONS = [
     'pathian', 'bawipa', 'siangpahrang', 'fapa',
 ]

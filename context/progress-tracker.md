@@ -1,4 +1,20 @@
 # Progress Tracker
+## 2026-12-31 (Core full-suite isolation repair)
+
+- Repaired all 43 residual full-suite failures after H-017 without changing the
+  approved public contracts. Stale provider/tool expectations now derive from
+  the canonical catalogs, and synthetic fixtures use current language and API
+  contracts.
+- Optional shared corpora, gold fixtures, and tokenizer assets now
+  skip with explicit unavailable-asset reasons. Async provider and SMTP tests
+  use AnyIO's installed asyncio backend and deterministic stubs.
+- The knowledge-quality report now opens its SQLite URI in read-only mode;
+  production apps register root Vite HMR sockets only when studio-dev proxying
+  is explicitly enabled. Timestamp writers use the canonical aware UTC clock.
+- Evidence: full suite `4526 passed, 35 skipped, 1 xfailed`; Ruff passes for
+  `zolai/` and `tests/`; Python compileall passes. No dependency download,
+  canonical database mutation, deployment, or public-contract reduction.
+
 ## 2026-12-30 (H-017 safe Core P0 contracts)
 
 - Split semantic retrieval onto `POST /api/v1/retrieval/search` while retaining

@@ -714,7 +714,7 @@ class TestPostgresAutoDetect:
         db_mod._manager = None
         try:
             mgr = get_manager()
-            expected = f"sqlite:///{config.paths.data / 'zolai.db'}"
+            expected = f"sqlite:///{config.paths.db}"
             assert mgr._db_url == expected
             assert mgr._db_url.startswith("sqlite")
         finally:

@@ -128,7 +128,7 @@ class TestSemaphore:
 # ---------------------------------------------------------------------------
 
 class TestRetry:
-    @pytest.mark.asyncio
+    @pytest.mark.anyio
     async def test_success_on_first_try(self, client):
         client._client = _make_mock_client("hello")
         result = await client.generate_text("test prompt")
@@ -136,7 +136,7 @@ class TestRetry:
         assert client.total_calls == 1
         assert client.failed_calls == 0
 
-    @pytest.mark.asyncio
+    @pytest.mark.anyio
     async def test_retry_on_failure(self, client):
         mock_response = MagicMock()
         mock_response.text = "ok"
@@ -150,7 +150,7 @@ class TestRetry:
         assert result == "ok"
         assert client.total_calls == 3
 
-    @pytest.mark.asyncio
+    @pytest.mark.anyio
     async def test_exhausted_retries_raises(self, client):
         client._client = _make_mock_client(
             side_effect=RuntimeError("permanent failure")
@@ -159,7 +159,7 @@ class TestRetry:
             await client.generate_text("test prompt")
         assert client.total_calls == 3  # max_retries=3 (3 attempts)
 
-    @pytest.mark.asyncio
+    @pytest.mark.anyio
     async def test_auth_error_rotates_key(self, client):
         client._api_keys = ["key1", "key2"]
         mock_client = _make_mock_client(
@@ -199,12 +199,12 @@ class TestRetry:
 # ---------------------------------------------------------------------------
 
 class TestClose:
-    @pytest.mark.asyncio
+    @pytest.mark.anyio
     async def test_close_when_no_client(self, client):
         await client.close()
         assert client._client is None
 
-    @pytest.mark.asyncio
+    @pytest.mark.anyio
     async def test_close_with_client(self, client):
         mock_client = AsyncMock()
         mock_client.close = AsyncMock()
@@ -219,7 +219,7 @@ class TestClose:
 # ---------------------------------------------------------------------------
 
 class TestImportError:
-    @pytest.mark.asyncio
+    @pytest.mark.anyio
     async def test_raises_on_missing_sdk(self):
         c = GeminiClient(api_keys=["dummy"])
         with patch.dict("sys.modules", {"google": None, "google.genai": None}):

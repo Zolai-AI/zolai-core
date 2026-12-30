@@ -118,7 +118,7 @@ class TestPlaceholderCredentialFailsFast:
         assert self._service('"<gmail-app-password>"').config.describe()["password_is_template"] is True
         assert self._service("abcdefghijklmnop").config.describe()["password_is_template"] is False
 
-    @pytest.mark.asyncio
+    @pytest.mark.anyio
     async def test_send_refuses_the_placeholder_without_touching_the_network(
         self, monkeypatch
     ):
@@ -138,7 +138,7 @@ class TestPlaceholderCredentialFailsFast:
         # which file to edit.
         assert "App Password" in (error or "")
 
-    @pytest.mark.asyncio
+    @pytest.mark.anyio
     async def test_a_real_password_still_reaches_the_sender(self, monkeypatch):
         import zolai.notifications.service as svc_mod
 
