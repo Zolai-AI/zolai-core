@@ -1,4 +1,14 @@
 # Progress Tracker
+## 2026-12-30 (H-015 TTS cache and IPA evidence)
+
+- Added pre-inference content-addressed WAV cache reads, atomic cache writes,
+  async thread offload, and coalescing for identical concurrent synthesis.
+- Reused the three configured MMS processor/model pairs lazily within each
+  process; custom model ids remain uncached. This cache is process-local.
+- Added focused cache, reuse, concurrency, failure, WAV, and IPA non-persistence
+  regressions. Recorded read-only IPA coverage and the existing `zii` row in
+  `reports/ipa-coverage.md`; no canonical database rows were changed.
+
 **Last reviewed:** 2026-12-21 (Zolai Agent Learning Loop cycle complete)
 
 # 2026-12-21 (Session — Agent App Dev Loop docs committed)
