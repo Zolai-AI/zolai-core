@@ -172,7 +172,7 @@ class TestSessionService:
         result = session_auth.login("founder", PASSWORD)
         assert "*" not in result["user"]["scopes"]
         assert set(result["user"]["scopes"]) <= set(auth.VALID_ACTIONS)
-        assert len(auth.VALID_ACTIONS) == 33  # vocabulary stays frozen
+        assert len(auth.VALID_ACTIONS) == 35
 
     def test_member_scope_set_is_the_frozen_subset(self, session_db) -> None:
         session_auth.create_user(username="member1", password=PASSWORD, role="member")
@@ -573,8 +573,8 @@ class TestLogoutEndpoint:
         assert first.json() == {"revoked": True}
 
         again = client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {token}"})
-        assert again.status_code == 200
-        assert again.json() == {"revoked": False}
+        assert again.status_code == 401
+        assert again.json()["detail"]["reason"] == "invalid_api_key"
 
     def test_logout_404_when_the_feature_flag_is_off(
         self, client, founder, monkeypatch

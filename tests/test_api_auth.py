@@ -563,8 +563,8 @@ def test_session_flag_off_makes_a_session_token_look_like_a_bad_key(
     assert blocked.status_code == 401
     assert blocked.json()["detail"]["reason"] == "invalid_api_key"
     me = client.get("/api/v1/auth/me", headers=_auth_headers_raw(token))
-    assert me.json()["role"] == "anonymous"
-    assert set(me.json()) == {"role", "key_prefix", "scopes", "mode", "auth_source"}
+    assert me.status_code == 401
+    assert me.json()["detail"]["reason"] == "invalid_api_key"
 
 
 def test_auth_me_is_additive_for_a_session(client: TestClient, auth_db, monkeypatch) -> None:

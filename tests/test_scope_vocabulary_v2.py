@@ -45,6 +45,8 @@ FROZEN_V1 = frozenset(
         "settings:write",
         "agent:read",
         "agent:run",
+        "telegram:read",
+        "telegram:write",
     }
 )
 
@@ -69,7 +71,7 @@ PROPOSED_V2 = frozenset(
 
 class TestVocabularySets:
     def test_frozen_v1_set_is_unchanged(self) -> None:
-        assert len(auth.VALID_ACTIONS) == 33
+        assert len(auth.VALID_ACTIONS) == 35
         assert auth.VALID_ACTIONS == FROZEN_V1
 
     def test_v2_declaration_is_versioned_exact_and_disjoint(self) -> None:
@@ -81,9 +83,9 @@ class TestVocabularySets:
 
 class TestFrozenV1StillRejectsProposedActions:
     def test_validate_scopes_keeps_frozen_error(self) -> None:
-        with pytest.raises(ValueError, match="frozen 33-action"):
+        with pytest.raises(ValueError, match="frozen 35-action"):
             auth.validate_scopes(["cost:read"])
-        with pytest.raises(ValueError, match="frozen 33-action"):
+        with pytest.raises(ValueError, match="frozen 35-action"):
             auth.validate_scopes(["contribution:*"])
 
     def test_v1_matcher_and_route_guard_ignore_proposed_actions(self) -> None:

@@ -676,7 +676,7 @@ def test_stt_transcription_failure_keeps_status_and_hides_backend_error(
 
     backend.transcribe = fail_transcription  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "zolai_stt", backend)
-    monkeypatch.setattr(stt_router, "STT_SERVICE_AVAILABLE", True)
+    monkeypatch.setattr(stt_router, "get_stt_backend", lambda: fail_transcription)
     application = FastAPI()
     application.include_router(stt_router.router)
     stt_client = TestClient(application, raise_server_exceptions=False)

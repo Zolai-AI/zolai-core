@@ -212,6 +212,7 @@ class TestCapabilitiesContract:
         _assert_no_secret_leak(body)
 
     def test_frozen_scope_vocab_unchanged(self) -> None:
-        assert len(auth.VALID_ACTIONS) == 33
+        assert len(auth.VALID_ACTIONS) == 35
         assert "role:manage" in auth.VALID_ACTIONS
         assert "agent:run" in auth.VALID_ACTIONS
+        assert {"telegram:read", "telegram:write"} <= auth.VALID_ACTIONS

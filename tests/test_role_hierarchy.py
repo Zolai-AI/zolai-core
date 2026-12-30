@@ -330,7 +330,7 @@ class TestRoleToToolTier:
 
     def test_tiers_are_nested(self) -> None:
         assert allow_list("public") < allow_list("member") < allow_list("admin")
-        assert {len(allow_list(t)) for t in ("public", "member", "admin")} == {8, 31, 42}
+        assert {len(allow_list(t)) for t in ("public", "member", "admin")} == {17, 40, 69}
 
 
 # ---------------------------------------------------------------------------

@@ -16,6 +16,16 @@
   available.
 - All database tests use temporary SQLite stores. No canonical data, dependency,
   deployment, external STT service, or linguistic fact was changed.
+- Verification follow-up rejects explicit-null dictionary PATCH fields at model
+  validation before opening the transaction, freezes the approved MCP tiers at
+  17/40/69 with rendered digests, and records the 35-action vocabulary including
+  its Telegram source actions. The 28 previously unclassified API routes now
+  follow their existing public/member/admin route guards; no route was weakened.
+- IPA conversion schemas now declare the handler-required `ipa` input. Telegram
+  bot creation no longer accepts a caller credential and reads its token only
+  from `ZOLAI_TELEGRAM_BOT_TOKEN` on the server. STT tests inject the callable
+  backend seam and retain the exact sanitized 500 assertions without restoring
+  a static availability flag.
 
 ## 2026-12-30 (STT speak-back cache failure-path coverage)
 

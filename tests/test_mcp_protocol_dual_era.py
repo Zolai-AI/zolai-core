@@ -237,7 +237,7 @@ class TestDualEraOverHttp:
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": _meta("2026-07-28")},
         )
         assert resp.status_code == 200, resp.text
-        assert len(resp.json()["result"]["tools"]) == 8
+        assert len(resp.json()["result"]["tools"]) == 17
 
     def test_a_legacy_initialize_over_http_is_served(self, client) -> None:
         resp = client.post(
