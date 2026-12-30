@@ -15,9 +15,9 @@ Covers the signed-off BUILD contract:
 from __future__ import annotations
 
 import asyncio
-import concurrent.futures
 import importlib
 import io
+import multiprocessing
 import sys
 import tempfile
 import threading
@@ -25,6 +25,7 @@ import wave
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from fastapi import HTTPException
@@ -64,6 +65,40 @@ def _wav_bytes() -> bytes:
         wav.setframerate(16_000)
         wav.writeframes(b"\x00\x00" * 160)
     return output.getvalue()
+
+
+def _run_independent_cache_writer(
+    request: synthesis_api.SynthesisRequest,
+    destination: Path,
+    voice_path: Path,
+    wav_bytes: bytes,
+    replace_barrier: Any,
+    result_connection: Any,
+) -> None:
+    """Run one uncoordinated cache writer in an isolated process."""
+    real_replace = synthesis_api.os.replace
+    real_get_ident = synthesis_api.threading.get_ident
+    replace_source: Path | None = None
+
+    def synchronized_replace(source, target) -> None:
+        nonlocal replace_source
+        replace_source = Path(source)
+        synthesis_api.threading.get_ident = real_get_ident
+        replace_barrier.wait(timeout=5)
+        real_replace(source, target)
+
+    synthesis_api._cache_lock = lambda _key: threading.Lock()
+    synthesis_api.synthesize_mms = lambda **_kwargs: wav_bytes
+    synthesis_api.threading.get_ident = lambda: 1
+    synthesis_api.os.replace = synchronized_replace
+    try:
+        duration = synthesis_api._synthesize_cached(request, destination, voice_path)
+    except Exception as exc:
+        result_connection.send(("error", type(exc).__name__, str(exc)))
+    else:
+        result_connection.send(("ok", duration, str(replace_source)))
+    finally:
+        result_connection.close()
 
 
 class TestSynthesisCache:
@@ -107,44 +142,39 @@ class TestSynthesisCache:
         assert calls == 1
         assert responses[0].audio_url == responses[1].audio_url
 
-    def test_independent_writers_use_distinct_atomic_temp_files(
-        self, tmp_path, monkeypatch
-    ) -> None:
+    def test_independent_writers_use_distinct_atomic_temp_files(self, tmp_path) -> None:
         destination = tmp_path / "tts-shared.wav"
         request = synthesis_api.SynthesisRequest(text="Topa", language="ctd")
-        synthesis_barrier = threading.Barrier(2)
-        replaced_sources: list[Path] = []
-        replaced_sources_guard = threading.Lock()
-        real_replace = synthesis_api.os.replace
-
-        def fake_synthesis(**_kwargs) -> bytes:
-            synthesis_barrier.wait(timeout=5)
-            return _wav_bytes()
-
-        def record_replace(source, target) -> None:
-            with replaced_sources_guard:
-                replaced_sources.append(Path(source))
-            real_replace(source, target)
-
-        # Model separate Uvicorn workers: their keyed locks do not coordinate.
-        monkeypatch.setattr(synthesis_api, "_cache_lock", lambda _key: threading.Lock())
-        monkeypatch.setattr(synthesis_api, "synthesize_mms", fake_synthesis)
-        monkeypatch.setattr(synthesis_api.os, "replace", record_replace)
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-            futures = [
-                executor.submit(
-                    synthesis_api._synthesize_cached,
+        context = multiprocessing.get_context("spawn")
+        replace_barrier = context.Barrier(2)
+        pipes = [context.Pipe(duplex=False) for _ in range(2)]
+        processes = [
+            context.Process(
+                target=_run_independent_cache_writer,
+                args=(
                     request,
                     destination,
                     tmp_path / "missing.onnx",
-                )
-                for _ in range(2)
-            ]
-            durations = [future.result(timeout=5) for future in futures]
+                    _wav_bytes(),
+                    replace_barrier,
+                    sender,
+                ),
+            )
+            for _, sender in pipes
+        ]
+        for process in processes:
+            process.start()
+        for _, sender in pipes:
+            sender.close()
+        for process in processes:
+            process.join(timeout=30)
 
-        assert all(duration > 0 for duration in durations)
-        assert len(replaced_sources) == 2
+        assert all(receiver.poll(2) for receiver, _ in pipes)
+        outcomes = [receiver.recv() for receiver, _ in pipes]
+        assert all(process.exitcode == 0 for process in processes)
+        assert all(outcome[0] == "ok" for outcome in outcomes), outcomes
+        assert all(outcome[1] > 0 for outcome in outcomes)
+        replaced_sources = [Path(outcome[2]) for outcome in outcomes]
         assert len(set(replaced_sources)) == 2
         assert all(path.parent == tmp_path for path in replaced_sources)
         assert destination.stat().st_size > 0
