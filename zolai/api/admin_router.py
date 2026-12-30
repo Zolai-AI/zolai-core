@@ -27,7 +27,7 @@ import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..data.database import get_manager
 from ..shared.clock import stamp
@@ -75,6 +75,16 @@ class AdminDictionaryPatch(BaseModel):
     review_status: str | None = None
     source: str | None = None
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def reject_explicit_nulls(self) -> AdminDictionaryPatch:
+        """Reject explicit nulls; omission is the only no-change representation."""
+        null_fields = self.model_fields_set & {
+            name for name in type(self).model_fields if getattr(self, name) is None
+        }
+        if null_fields:
+            raise ValueError(f"fields may not be null: {', '.join(sorted(null_fields))}")
+        return self
 
 
 class SentenceCheckOut(BaseModel):
@@ -888,7 +898,7 @@ def admin_table_read(
     """
     if table_name not in _ALLOWED_TABLES:
         raise HTTPException(
-            status_code=403,
+            status_code=404,
             detail=api_error("table_not_allowed", f"Table '{table_name}' is not in the admin read set"),
         )
 

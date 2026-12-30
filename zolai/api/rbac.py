@@ -254,6 +254,8 @@ PUBLIC_ROUTES: tuple[tuple[str | None, str], ...] = (
 #: sub-resource (``/forms``, ``/evidence``, ``/related``, …).
 PUBLIC_PREFIXES: tuple[tuple[str | None, str], ...] = (
     ("GET", "/api/v1/word"),
+    ("GET", "/api/v1/dictionary/word"),
+    (None, "/api/v1/ipa"),
     ("GET", "/api/v1/lexicon"),
     ("POST", "/api/v1/analyze"),
     # Read-only views of the agent registry: /agents, /agents/{id},
@@ -354,6 +356,9 @@ MEMBER_PREFIXES: tuple[str, ...] = (
     # Declared member so ``classify_route`` stays honest for the completeness
     # guard in tests/test_rbac_public_matrix.py.
     "/api/v1/tts",
+    "/api/v1/voices",
+    "/api/v1/words",
+    "/api/v1/word/fill-all",
 )
 
 #: Strict admin surface (401 anon in warn *and* enforce + scope-gated).
@@ -411,6 +416,9 @@ DEV_DOCS_PATHS: tuple[str, ...] = ("/docs", "/redoc", "/openapi.json")
 #: ``/api/v1/learning`` serves the learning surface publicly while letting only
 #: an admin retune the agents behind it or write to the learning tools' tables.
 ADMIN_METHOD_ROUTES: tuple[tuple[str | None, str], ...] = (
+    ("POST", "/api/v1/voices/local/upload"),
+    (None, "/api/v1/telegram"),
+    ("PUT", "/api/v1/ipa/word"),
     ("POST", "/api/v1/learning/agents"),    # create + enable + disable
     ("PATCH", "/api/v1/learning/agents"),
     ("DELETE", "/api/v1/learning/agents"),

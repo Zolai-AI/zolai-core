@@ -170,6 +170,20 @@ def test_admin_dictionary_patch_is_typed_empty_safe_audited_and_zvs_guarded(
     assert getattr(invalid.value, "status_code", None) == 422
 
 
+@pytest.mark.parametrize("payload", [{"zolai": None}, {"english": None}])
+def test_admin_dictionary_patch_rejects_null_before_data_or_audit_changes(
+    manager, monkeypatch: pytest.MonkeyPatch, payload: dict[str, None]
+) -> None:
+    monkeypatch.setenv("ZOLAI_API_AUTH", "off")
+    monkeypatch.setattr(admin_router, "get_manager", lambda: manager)
+    response = TestClient(create_app()).patch("/api/v1/admin/dictionary/1", json=payload)
+    assert response.status_code == 422
+    with manager.engine.connect() as conn:
+        row = conn.execute(text("SELECT zolai, english FROM dictionary WHERE id=1")).one()
+        assert tuple(row) == ("pasian", "God")
+        assert conn.execute(text("SELECT COUNT(*) FROM data_audit_log")).scalar_one() == 0
+
+
 def test_public_and_anonymous_tools_are_the_same_read_only_baseline() -> None:
     assert PUBLIC_TOOLS is ANONYMOUS_TOOLS
     assert all(not name.endswith(("_add", "_update", "_delete", "_create")) for name in PUBLIC_TOOLS)

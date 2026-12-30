@@ -128,8 +128,20 @@ _FROZEN_MCP_SHA256: dict[str, str] = {
     # empty call).  The tool *set* is unchanged, so the prefix test still pins
     # name/order; this dict pins the rendered entry shape itself.
     "public": "2481bbab2b981aa1bfd6d7a866d954f39d089265787b1515609cca8959b943e0",
-    "member": "af4ae584fda3943e020ac0cbbd151e5a8dfa06b6662a493846ad9d26487740ed",
-    "admin": "8fbb4f148bcd50b3117f2962737f24dc1d7f7a37633710815b00401472384f16",
+    "member": "7a2d4f874b7a65281272ee038ff1118e0110ebbf1f5e3f3544d7252f0ee170f6",
+    "admin": "8ebbdecb1ccc79d1430f3cf66114ef637fd03449ced62dfa2cfd0fff8127ab4a",
+}
+
+_APPROVED_H017_NAMES = {
+    "dictionary_search", "sentences_check", "zolai_to_ipa", "ipa_to_zolai",
+    "ipa_round_trip", "pos_list", "stt_languages", "zolai_context",
+    "zolai_system_prompt",
+}
+
+_H017_MCP_SHA256 = {
+    "public": "a7dcd6774f5f249bb64995f73dd33c775b3271e7a3dbeb6c1b23a09b8a847b0c",
+    "member": "ee6890eed88d95fbb6c411283e67fc3045dd6d98aff3ddc48f1cef9447a18575",
+    "admin": "0f0cf35662d2c748cac21553240af0ef875cc270194fd1fa51de16e072703ed3",
 }
 
 #: The three tiers this batch is allowed to touch, and how.
@@ -158,9 +170,19 @@ class TestSurfaceOnlyGrew:
         # member and (admin only) the learning write-back + ledger reads — so the
         # expected delta is the batch plus everything layered on top of it.
         added = {
-            "member": set(LANGUAGE_TOOL_NAMES) | set(LEARNING_READ_TOOLS),
+            "member": set(LANGUAGE_TOOL_NAMES) | set(LEARNING_READ_TOOLS)
+            | _APPROVED_H017_NAMES,
             "admin": set(LANGUAGE_TOOL_NAMES) | set(LEARNING_READ_TOOLS)
-            | set(LEARNING_WRITE_TOOLS) | set(LEARNING_RUN_TOOL_NAMES),
+            | set(LEARNING_WRITE_TOOLS) | set(LEARNING_RUN_TOOL_NAMES)
+            | _APPROVED_H017_NAMES
+            | {
+                "dictionary_add", "dictionary_update", "dictionary_delete",
+                "sentences_verify", "gemini_generate", "tts_synthesize",
+                "stt_transcribe", "ipa_word_set", "pos_create", "pos_update",
+                "telegram_list_bots", "telegram_get_bot", "telegram_create_bot",
+                "telegram_start_bot", "telegram_stop_bot", "telegram_restart_bot",
+                "telegram_bot_stats", "telegram_send_message",
+            },
         }
         for tier, before_names in _PRE_B1A_NAMES.items():
             before, after = set(before_names), set(names_for(tier))
@@ -168,16 +190,13 @@ class TestSurfaceOnlyGrew:
                 assert before < after, f"{tier} must strictly grow"
                 assert after - before == added[tier], tier
             else:
-                assert before == after, "the anonymous set is a founder decision — unchanged"
+                assert after - before == _APPROVED_H017_NAMES
                 assert after == set(ANONYMOUS_TOOLS)
 
     def test_the_post_batch_digest_differs_exactly_where_the_batch_added_tools(self) -> None:
         for tier in _PRE_B1A_NAMES:
             entries = render_mcp_for(names_for(tier))
-            if tier in _GROWN:
-                assert _digest(entries) != _FROZEN_MCP_SHA256[tier], tier
-            else:
-                assert _digest(entries) == _FROZEN_MCP_SHA256[tier], tier
+            assert _digest(entries) == _H017_MCP_SHA256[tier], tier
 
     def test_public_is_a_proper_subset_of_member_which_is_a_proper_subset_of_admin(self) -> None:
         public, member, admin = (allow_list(t) for t in ("public", "member", "admin"))

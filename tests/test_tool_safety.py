@@ -74,7 +74,19 @@ _WORD = {"type": "object", "properties": {"word": {"type": "string"}}, "required
 # reordered, so the public tier is still byte-identical and every earlier name
 # is still present in both grown tiers.
 
-EXPECTED_COUNTS = {"public": 8, "member": 31, "admin": 42}
+EXPECTED_COUNTS = {"public": 17, "member": 40, "admin": 69}
+
+APPROVED_PUBLIC_ADDITIONS: tuple[str, ...] = (
+    "dictionary_search",
+    "sentences_check",
+    "zolai_to_ipa",
+    "ipa_to_zolai",
+    "ipa_round_trip",
+    "pos_list",
+    "stt_languages",
+    "zolai_context",
+    "zolai_system_prompt",
+)
 
 #: The five B1a language tools — member tier, never anonymous.
 LANGUAGE_TOOL_NAMES: tuple[str, ...] = (
@@ -109,7 +121,7 @@ LEARNING_RUN_TOOL_NAMES: tuple[str, ...] = (
 )
 
 EXPECTED_TIERS: dict[str, list[str]] = {
-    "public": [
+    "public": sorted([
         "dictionary_lookup",
         "grammar_check",
         "rag_search",
@@ -118,7 +130,8 @@ EXPECTED_TIERS: dict[str, list[str]] = {
         "translate_zo_to_myanmar",
         "verse_lookup",
         "word_evidence",
-    ],
+        *APPROVED_PUBLIC_ADDITIONS,
+    ]),
     "member": sorted(
         [
             "dictionary_lookup",
@@ -144,6 +157,7 @@ EXPECTED_TIERS: dict[str, list[str]] = {
             "foundation_validate_structure",
             *LANGUAGE_TOOL_NAMES,
             *LEARNING_READ_TOOL_NAMES,
+            *APPROVED_PUBLIC_ADDITIONS,
         ]
     ),
     "admin": sorted(
@@ -178,6 +192,25 @@ EXPECTED_TIERS: dict[str, list[str]] = {
             "review_queue_submit",
             "web_search",
             *LEARNING_RUN_TOOL_NAMES,
+            *APPROVED_PUBLIC_ADDITIONS,
+            "dictionary_add",
+            "dictionary_update",
+            "dictionary_delete",
+            "sentences_verify",
+            "gemini_generate",
+            "tts_synthesize",
+            "stt_transcribe",
+            "ipa_word_set",
+            "pos_create",
+            "pos_update",
+            "telegram_list_bots",
+            "telegram_get_bot",
+            "telegram_create_bot",
+            "telegram_start_bot",
+            "telegram_stop_bot",
+            "telegram_restart_bot",
+            "telegram_bot_stats",
+            "telegram_send_message",
         ]
     ),
 }
@@ -420,7 +453,7 @@ class TestToolNameGuard:
 
 class TestScopeField:
     def test_scope_must_be_an_exact_action_of_the_frozen_vocabulary(self) -> None:
-        assert len(valid_tool_scopes()) == 33
+        assert len(valid_tool_scopes()) == 35
         ToolSpec(name="probe", description="d", parameters=_WORD, scope="dataset:read")
 
     def test_out_of_vocabulary_scope_is_refused(self) -> None:

@@ -625,10 +625,10 @@ class TestSuperadminRow:
 
 class TestScopeVocabulary:
     def test_agent_scopes_are_in_the_vocabulary(self) -> None:
-        # Baseline 31 = the 30 human actions (docs/admin/permissions.md §2) +
-        # ``rag:read`` (key-scope, never in the §3 matrix); the P2 ``agent:*``
-        # amendment adds 2 → 33. Every stated count in code/docs must match this.
-        assert len(auth.VALID_ACTIONS) == 33
+        # The canonical source is auth.VALID_ACTIONS; telegram read/write are the
+        # two approved additions to the prior 33-action vocabulary.
+        assert len(auth.VALID_ACTIONS) == 35
+        assert {"telegram:read", "telegram:write"} <= auth.VALID_ACTIONS
         assert "agent:read" in auth.VALID_ACTIONS
         assert "agent:run" in auth.VALID_ACTIONS
 
@@ -649,6 +649,6 @@ class TestScopeVocabulary:
     def test_unknown_scope_still_rejected(self) -> None:
         # Derive the count from the vocabulary itself so the message can't drift.
         expected = len(auth.VALID_ACTIONS)
-        assert expected == 33
+        assert expected == 35
         with pytest.raises(ValueError, match=f"frozen {expected}-action"):
             auth.validate_scopes(["not:a-scope"])

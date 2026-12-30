@@ -305,6 +305,22 @@ _IPA_CONVERT_SCHEMA = _obj(
     required=["text"],
 )
 
+_IPA_INPUT_SCHEMA = _obj(
+    {
+        "ipa": {
+            "type": "string",
+            "minLength": 1,
+            "description": "IPA transcription to convert.",
+        },
+        "apply_tones": {
+            "type": "boolean",
+            "default": True,
+            "description": "Append tone numbers to Zolai output.",
+        },
+    },
+    required=["ipa"],
+)
+
 _IPA_WORD_SET_SCHEMA = _obj(
     {
         "word": {
@@ -409,7 +425,7 @@ LINGUISTIC_SPECS: dict[str, ToolSpec] = {
             "Convert IPA transcription to Zolai/Tedim orthography using the "
             "Zolai IPA bridge. Public — no credential needed."
         ),
-        parameters=_IPA_CONVERT_SCHEMA,
+        parameters=_IPA_INPUT_SCHEMA,
         destructive=False,
     ),
     "ipa_round_trip": ToolSpec(
@@ -419,7 +435,7 @@ LINGUISTIC_SPECS: dict[str, ToolSpec] = {
             "Run IPA → Zolai → IPA round-trip to check transcription stability. "
             "Public — no credential needed."
         ),
-        parameters=_IPA_CONVERT_SCHEMA,
+        parameters=_IPA_INPUT_SCHEMA,
         destructive=False,
     ),
     "pos_list": ToolSpec(
@@ -461,7 +477,7 @@ LINGUISTIC_SPECS: dict[str, ToolSpec] = {
         title="Update a dictionary entry",
         description=(
             "Update fields on an existing dictionary entry (english, pos, "
-            "ipa, review_status, …). Admin only."
+            "ipa, review_status, etc.). Admin only."
         ),
         parameters=_obj(
             {

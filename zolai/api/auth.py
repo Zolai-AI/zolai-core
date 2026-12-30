@@ -198,7 +198,10 @@ def validate_scopes(scopes: list[str]) -> list[str]:
         elif suffix == "*" and resource in VALID_RESOURCES:
             cleaned.append(scope)
         else:
-            raise ValueError(f"unknown scope '{raw}' — not in the frozen 33-action vocabulary")
+            raise ValueError(
+                f"unknown scope '{raw}' — not in the frozen "
+                f"{len(VALID_ACTIONS)}-action vocabulary"
+            )
     if not cleaned:
         raise ValueError("scopes must not be empty")
     # Deduplicate, keep order.

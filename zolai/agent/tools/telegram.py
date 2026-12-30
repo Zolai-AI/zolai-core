@@ -27,6 +27,7 @@ to push a message through a running bot.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -75,7 +76,7 @@ _TELEGRAM_GET_BOT = ToolSpec(
 
 _TELEGRAM_CREATE_BOT = ToolSpec(
     name="telegram_create_bot",
-    description="Register a new Telegram bot (BotFather token required).",
+    description="Register a new Telegram bot using the server-configured BotFather token.",
     parameters=_obj(
         {
             "name": {
@@ -83,11 +84,6 @@ _TELEGRAM_CREATE_BOT = ToolSpec(
                 "minLength": 1,
                 "maxLength": 200,
                 "description": "Human-readable bot name.",
-            },
-            "token": {
-                "type": "string",
-                "minLength": 1,
-                "description": "BotFather API token (never returned in output).",
             },
             "webhook_url": {
                 "type": ["string", "null"],
@@ -106,7 +102,7 @@ _TELEGRAM_CREATE_BOT = ToolSpec(
                 "default": [],
             },
         },
-        required=["name", "token"],
+        required=["name"],
     ),
     writes=True,
     destructive=True,
@@ -258,7 +254,13 @@ async def handle_telegram_get_bot(args: dict[str, Any]) -> dict[str, Any]:
 
 
 async def handle_telegram_create_bot(args: dict[str, Any]) -> dict[str, Any]:
-    data = await _api_call("POST", "/bots", args)
+    token = os.environ.get("ZOLAI_TELEGRAM_BOT_TOKEN", "").strip()
+    if not token:
+        raise ToolError(
+            ToolErrorCode.invalid_request,
+            "Telegram bot creation is not configured on this server",
+        )
+    data = await _api_call("POST", "/bots", {**args, "token": token})
     return {"bot": data}
 
 

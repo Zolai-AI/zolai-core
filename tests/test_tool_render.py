@@ -166,19 +166,28 @@ class TestMcpShape:
     def test_writes_flag_only_on_the_proposal_surface(self) -> None:
         writers = {name for name, spec in SPECS.items() if spec.writes}
         assert writers == {
+            "dictionary_add",
+            "dictionary_delete",
+            "dictionary_update",
+            "ipa_word_set",
+            "pos_create",
+            "pos_update",
             "review_queue_submit",
+            "sentences_verify",
             "study_record_review",
             "contribute_word",
             "submit_usage_example",
+            "telegram_create_bot",
+            "telegram_restart_bot",
+            "telegram_send_message",
+            "telegram_start_bot",
+            "telegram_stop_bot",
         }
 
     def test_scope_tool_counts(self) -> None:
-        # anon 8 / member 31 / admin 42 — the counts the MCP surface publishes.
-        # The public tier is unchanged; member carries the B1a language tools and
-        # the learning reads; admin adds the learning write-back + ledger reads.
-        assert len(mcp_tools(allow_list("public"))) == 8
-        assert len(mcp_tools(allow_list("member"))) == 31
-        assert len(mcp_tools(allow_list("admin"))) == 42
+        assert len(mcp_tools(allow_list("public"))) == 17
+        assert len(mcp_tools(allow_list("member"))) == 40
+        assert len(mcp_tools(allow_list("admin"))) == 69
 
     def test_rendered_strings_are_plain(self) -> None:
         payload = json.dumps(registry_mod.mcp_tools(names_for("admin")), ensure_ascii=False)
