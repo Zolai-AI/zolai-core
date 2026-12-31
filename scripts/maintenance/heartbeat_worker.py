@@ -51,6 +51,7 @@ from zolai.config import config  # noqa: E402  (canonical paths, no hardcoded pa
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 DATA_DIR = config.paths.data                     # /home/ubuntu/zolai-ai/data
+CANONICAL_DB = DATA_DIR / "zolai.db"             # canonical DB — never the zolai-core scratch copy
 RAW_DIR = DATA_DIR / "raw" / "zomidaily"         # existing crawled news articles
 HEARTBEAT_LOG = DATA_DIR / "logs" / "heartbeat.log"
 HEARTBEAT_INTERVAL_SECONDS = int(os.environ.get("ZOLAI_HEARTBEAT_INTERVAL", "1800"))  # 30 min
@@ -130,17 +131,6 @@ def collect_raw_sentences() -> list[dict]:
             if isinstance(val, str) and val.strip():
                 text_blobs.append(val)
 
-        def _walk(node):
-            if isinstance(node, dict):
-                for v in node.values():
-                    _walk(v)
-            elif isinstance(node, list):
-                for v in node:
-                    _walk(v)
-            elif isinstance(node, str) and len(node) > _MIN_SENTENCE_LEN:
-                text_blobs.append(node)
-
-        _walk(obj)
         source_tag = fp.stem
         for blob in text_blobs:
             for sent in split_sentences(blob):
@@ -195,7 +185,19 @@ def write_sentences(conn, sentences: list[dict], dry_run: bool) -> tuple[int, in
     rows: list[tuple] = []
 
     if dry_run:
+        # Dry-run must still honor duplicate checking so it reports accurate
+        # would-insert/skipped counts instead of counting every extracted
+        # sentence as a new insert. Read existing hashes (no writes).
+        existing: set[str] = {
+            str(r[0])
+            for r in conn.execute("SELECT source_hash FROM canonical_sentences").fetchall()
+        }
         for s in sentences:
+            h = s["source_hash"]
+            if h in existing:
+                skipped += 1
+                continue
+            existing.add(h)  # dedupe within this batch too
             log(f"[dry-run] would insert sentence: {s['text'][:80]}... (source={s['source']})")
             inserted += 1
         return inserted, skipped
@@ -260,12 +262,12 @@ def heartbeat_once(dry_run: bool = False) -> dict:
     log(f"═══ heartbeat tick start run_id={run_id} dry_run={dry_run} ═══")
 
     write_heartbeat_row(
-        None if dry_run else db.connect(), run_id,
+        db.connect(CANONICAL_DB), run_id,
         "dry_run" if dry_run else "apply",
         "RUNNING", now_iso(), None, 0, summary, dry_run=dry_run,
     )
 
-    conn = None if dry_run else db.connect()
+    conn = db.connect(CANONICAL_DB)
     try:
         # Step 1: extract sentences from local raw data (no network)
         summary["steps_total"] += 1
