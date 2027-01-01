@@ -1,4 +1,10 @@
 # Progress Tracker
+## 2027-01-01 (Native API SIGTERM recovery)
+
+- Added a tracked `zolai-core-dev.service` systemd drop-in and idempotent host installer for unexpected SIGTERM recovery. The existing native runtime paths, environment file, Nginx, DNS, and memory configuration remain unchanged.
+- Effective policy: `Restart=on-failure`, `RestartForceExitStatus=SIGTERM`, `RestartSec=60`, `StartLimitIntervalSec=10min`, `StartLimitBurst=3`. The installer backs up the live unit before changing the drop-in, reloads systemd, and starts or restarts only `zolai-core-dev.service`.
+- Live evidence on pcore-server: controlled SIGTERM restarted the service with a new PID after 76 seconds; local `127.0.0.1:8001/health` and public `api.zolai.space/health` returned HTTP 200. Base-unit backup: `/var/backups/zolai-core-systemd/zolai-core-dev.service.unit.20270101T062735Z.bak`.
+
 ## 2026-12-31 (Canonical DB test-process isolation)
 
 - Pytest now clones the configured seed store into a session-owned temporary
