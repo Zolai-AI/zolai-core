@@ -61,7 +61,7 @@ PROTECTED_DBS = frozenset({WORKSPACE_CANONICAL_DB.resolve(), CONFIGURED_DB})
 # Test modules import the application during collection, before a fixture can
 # redirect its process-global manager. Seed one session database first so even
 # import-time engines and lifespan migrations cannot reach either real store.
-_TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="zolai-core-pytest-", dir="/tmp/opencode"))
+_TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="zolai-core-pytest-"))
 SESSION_DB = _TEST_DB_DIR / "zolai.db"
 _SEED_DB = CONFIGURED_DB if CONFIGURED_DB.exists() else WORKSPACE_CANONICAL_DB
 if _SEED_DB.exists():
