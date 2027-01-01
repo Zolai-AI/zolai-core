@@ -48,7 +48,8 @@ curl --fail --silent --show-error https://api.zolai.space/health
 ```
 
 Expected effective settings are `Restart=on-failure`, `RestartUSec=1min`,
-`RestartForceExitStatus=SIGTERM`, `StartLimitIntervalUSec=10min`, and
+`RestartForceExitStatus=TERM` (systemd display for configured SIGTERM),
+`StartLimitIntervalUSec=10min`, and
 `StartLimitBurst=3`.
 
 ## Rollback
